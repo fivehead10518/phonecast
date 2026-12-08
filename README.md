@@ -1,4 +1,4 @@
-# Screen Mirror for Android 1.0.3
+# Screen Mirror for Android 1.0.4
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -62,6 +62,9 @@ again.
   off the Android setting *Show on-screen keyboard while physical keyboard is active* for that time and turns
   it back to your value when the window is closed. If letters such as Z/Y or umlauts come out wrong, choose
   your layout once on the device: *Settings → System → Keyboard → Physical keyboard*.
+- The system notice *Wireless debugging connected* is hidden from the device's notification shade. Android
+  does not allow turning it off, so the app snoozes it for 4 hours and renews that every minute while the window
+  is open.
 - New IP address of the device: found automatically. With *Wireless debugging*, Android picks a new port each time
   it is turned on again – the app finds it by itself. If the device is not found, check that *Wireless debugging*
   is still on (Android may turn it off after a change of Wi-Fi network).

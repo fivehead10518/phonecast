@@ -478,6 +478,20 @@ if ($null -ne $imeOld -and $imeOld -ne '0') {
     Invoke-Adb -s $target shell settings put secure $imeKey 0 | Out-Null
 }
 
+# ---------------------------------------------------------------- Hinweis „Debugging über WLAN verbunden“ ausblenden
+# Android erlaubt kein Abschalten dieses Systemkanals (DEVELOPER_IMPORTANT). Die Benachrichtigung wird daher für
+# 4 Stunden zurückgestellt und, solange das Fenster offen ist, jede Minute erneut, falls Android sie wieder zeigt.
+# Erkannt am Kanal, nicht am Text - funktioniert also in jeder Sprache.
+$notifScript = @'
+key=$(dumpsys notification --noredact 2>/dev/null | sed -n '/Notification List:/,/Snoozed notifications/p' | awk '/NotificationRecord\(.*pkg=android .*channel=DEVELOPER_IMPORTANT/ { k=$0; sub(/.*key=/,"",k); sub(/:.*/,"",k); print k; exit }')
+[ -n "$key" ] && cmd notification snooze --for "$1" "$key"
+'@
+$notifFile = Join-Path $dataDir 'asm_notif.sh'
+[System.IO.File]::WriteAllText($notifFile, ($notifScript -replace "`r`n", "`n"))
+Invoke-Adb -s $target push $notifFile /data/local/tmp/asm_notif.sh | Out-Null
+function Hide-DebugNote { Invoke-Adb -s $target shell sh /data/local/tmp/asm_notif.sh 14400000 | Out-Null }
+Hide-DebugNote
+
 $options = @("--serial=$target", "--keyboard=uhid", "--window-width=$imgW", "--window-height=$imgH", "--window-x=$posX", "--window-y=$posY")
 $p = Start-Process -FilePath (Join-Path $dir 'scrcpy.exe') -ArgumentList $options -WorkingDirectory $dir -NoNewWindow -PassThru
 
@@ -514,8 +528,10 @@ $style = [WinNative.Win]::GetWindowLong($h, $GWL_STYLE) -band (-bnot $WS_MAXIMIZ
 # Feste Größe: Ziehen am Rand, Andocken und Maximieren werden sofort zurückgesetzt, Verschieben bleibt möglich
 $sizeLock = [WinNative.SizeLock]::Start($h, $p.Id)
 # Solange scrcpy läuft: bei Wechsel hell/dunkel die Titelleiste nachziehen
+$tick = 0
 while (-not $p.HasExited) {
     Start-Sleep -Seconds 2
+    if ((++$tick % 30) -eq 0) { Hide-DebugNote }      # jede Minute
     $now = [WinNative.Win]::AppsUseDarkMode()
     if ($now -ne $dark) {
         $dark = $now

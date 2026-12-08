@@ -21,9 +21,9 @@ using WinNative;
 [assembly: AssemblyTitle("Android Screen Mirror Setup")]
 [assembly: AssemblyDescription("Android Screen Mirror Setup")]
 [assembly: AssemblyProduct("Android Screen Mirror")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
-[assembly: AssemblyInformationalVersion("1.0.3")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
+[assembly: AssemblyInformationalVersion("1.0.4")]
 
 namespace AppSetup
 {
@@ -32,7 +32,7 @@ namespace AppSetup
     {
         public const string Id = "AndroidScreenMirror";            // Ordner, Registry, App-ID
         public const string Name = "Android Screen Mirror";        // Anzeigename (Startmenue, Taskleiste, Apps)
-        public const string Version = "1.0.3";
+        public const string Version = "1.0.4";
         public const string Publisher = "Android Screen Mirror";
         public const string Exe = "AndroidScreenMirror.exe";       // Starter im Installationsordner
 

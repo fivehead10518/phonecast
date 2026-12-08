@@ -9,8 +9,8 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Android Screen Mirror")]
 [assembly: AssemblyProduct("Android Screen Mirror")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
 
 static class Launcher
 {

@@ -2,7 +2,7 @@
 # Benoetigt nur Windows (C#-Compiler von .NET Framework 4.x ist enthalten), keinen Download.
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '1.0.3'
+$version = '1.0.4'
 $appId   = 'AndroidScreenMirror'
 $src     = $PSScriptRoot
 $publish = Join-Path (Split-Path -Parent $src) 'publish'          # Ziel: nur das ZIP zum Verteilen
