@@ -440,7 +440,38 @@ $posX  = $wa.L + $waW - $third + [int](($third - $imgW) / 2)
 if ($posX + $imgW + $margin -gt $wa.R) { $posX = $wa.R - $margin - $imgW }
 $posY  = $wa.T + [int](($waH - $imgH - $frameH) / 2) + $frameTop
 
-$options = @("--serial=$target", "--window-width=$imgW", "--window-height=$imgH", "--window-x=$posX", "--window-y=$posY")
+# ---------------------------------------------------------------- Bildschirmtastatur am Gerät ausblenden
+# Die PC-Tastatur erscheint dem Gerät als echte Hardware-Tastatur (--keyboard=uhid). Zusätzlich wird für die
+# Dauer der Sitzung „Bildschirmtastatur bei physischer Tastatur anzeigen“ ausgeschaltet. Der ursprüngliche Wert
+# steht bis zur Wiederherstellung in ime-restore.json - so wird er auch nach einem Absturz beim nächsten
+# Start/Ende zurückgesetzt.
+$imeKey  = 'show_ime_with_hard_keyboard'
+$imeFile = Join-Path $dataDir 'ime-restore.json'
+function Get-ImeSetting { (Invoke-Adb -s $target shell settings get secure $imeKey | Select-Object -First 1).Trim() }
+function Restore-ImeSetting {
+    if (-not (Test-Path $imeFile)) { return }
+    try { $r = Get-Content $imeFile -Raw | ConvertFrom-Json } catch { Remove-Item $imeFile -Force; return }
+    if ($r.serial -ne $serial) { return }                       # anderes Gerät: Datei für später behalten
+    if ($r.value -eq 'null' -or -not $r.value) { Invoke-Adb -s $target shell settings delete secure $imeKey | Out-Null }
+    else { Invoke-Adb -s $target shell settings put secure $imeKey $r.value | Out-Null }
+    $now = Get-ImeSetting
+    if ($now -eq $r.value -or ($r.value -eq 'null' -and $now -eq 'null')) { Remove-Item $imeFile -Force }
+}
+$imeOld = $null
+if (Test-Path $imeFile) {
+    # Von einer abgebrochenen Sitzung übrig: dieser Wert ist der ursprüngliche, nicht der aktuelle
+    try { $r = Get-Content $imeFile -Raw | ConvertFrom-Json; if ($r.serial -eq $serial) { $imeOld = $r.value } } catch { }
+}
+if ($null -eq $imeOld) {
+    $imeOld = Get-ImeSetting
+    if ($imeOld -notmatch '^(0|1|null)$') { $imeOld = $null }  # nicht lesbar: Einstellung nicht anfassen
+}
+if ($null -ne $imeOld -and $imeOld -ne '0') {
+    [pscustomobject]@{ serial = $serial; value = $imeOld } | ConvertTo-Json | Set-Content $imeFile -Encoding UTF8
+    Invoke-Adb -s $target shell settings put secure $imeKey 0 | Out-Null
+}
+
+$options = @("--serial=$target", "--keyboard=uhid", "--window-width=$imgW", "--window-height=$imgH", "--window-x=$posX", "--window-y=$posY")
 $p = Start-Process -FilePath (Join-Path $dir 'scrcpy.exe') -ArgumentList $options -WorkingDirectory $dir -NoNewWindow -PassThru
 
 # ---------------------------------------------------------------- Fenster einrichten
@@ -453,7 +484,7 @@ for ($i = 0; $i -lt 300 -and -not $p.HasExited; $i++) {
     }
     Start-Sleep -Milliseconds 100
 }
-if ($p.HasExited -or $h -eq [IntPtr]::Zero) { exit }
+if ($p.HasExited -or $h -eq [IntPtr]::Zero) { Restore-ImeSetting; exit }
 
 try { [WinNative.AppModel]::SetWindow($h, $appId, "`"$launcher`"", $appName, "$launcher,0") } catch { }
 
@@ -481,4 +512,5 @@ while (-not $p.HasExited) {
         [WinNative.Win]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0004 -bor 0x0010 -bor 0x0020) | Out-Null
     }
 }
+Restore-ImeSetting
 $mutex.ReleaseMutex()

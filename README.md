@@ -1,4 +1,4 @@
-# Screen Mirror for Android 1.0.2
+# Screen Mirror for Android 1.0.3
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -57,6 +57,11 @@ again.
   ratio of the device (no black bars). Its title is the name of the device.
 - The title bar follows the light/dark mode of Windows.
 - Clicking the app icon again while the window is open brings the window to the front.
+- Typing: the keyboard of the PC acts like a real keyboard connected to the device, so the on-screen keyboard
+  of the device stays hidden while the window is open (also when you type on the device itself). The app turns
+  off the Android setting *Show on-screen keyboard while physical keyboard is active* for that time and turns
+  it back to your value when the window is closed. If letters such as Z/Y or umlauts come out wrong, choose
+  your layout once on the device: *Settings → System → Keyboard → Physical keyboard*.
 - New IP address of the device: found automatically. With *Wireless debugging*, Android picks a new port each time
   it is turned on again – the app finds it by itself. If the device is not found, check that *Wireless debugging*
   is still on (Android may turn it off after a change of Wi-Fi network).
@@ -73,6 +78,8 @@ again.
   device.
 - Only this is stored: the serial number, the last IP address and the last *Wireless debugging* address of the
   selected device in `%APPDATA%\AndroidScreenMirror\device.json`. Delete this file to use a different device.
+  While the window is open, `ime-restore.json` in the same folder holds the original value of the on-screen
+  keyboard setting, so it can be restored even after a crash.
 
 ## Uninstall
 
