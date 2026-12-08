@@ -448,6 +448,13 @@ $posY  = $wa.T + [int](($waH - $imgH - $frameH) / 2) + $frameTop
 $imeKey  = 'show_ime_with_hard_keyboard'
 $imeFile = Join-Path $dataDir 'ime-restore.json'
 function Get-ImeSetting { (Invoke-Adb -s $target shell settings get secure $imeKey | Select-Object -First 1).Trim() }
+# Die Tastatur-App (z. B. Gboard) merkt sich, ob beim Start eine Hardware-Tastatur da war, und zeigt sonst
+# weiter die volle Bildschirmtastatur. Deshalb nach dem Verbinden und nach dem Ende einmal neu starten
+# (Android startet sie beim nächsten Textfeld von selbst wieder).
+function Restart-Ime {
+    $ime = (Invoke-Adb -s $target shell settings get secure default_input_method | Select-Object -First 1).Trim()
+    if ($ime -match '^([\w.]+)/') { Invoke-Adb -s $target shell am force-stop $Matches[1] | Out-Null }
+}
 function Restore-ImeSetting {
     if (-not (Test-Path $imeFile)) { return }
     try { $r = Get-Content $imeFile -Raw | ConvertFrom-Json } catch { Remove-Item $imeFile -Force; return }
@@ -486,6 +493,10 @@ for ($i = 0; $i -lt 300 -and -not $p.HasExited; $i++) {
 }
 if ($p.HasExited -or $h -eq [IntPtr]::Zero) { Restore-ImeSetting; exit }
 
+# Hardware-Tastatur ist jetzt verbunden: Tastatur-App neu starten, damit sie das erkennt
+Start-Sleep -Milliseconds 500
+Restart-Ime
+
 try { [WinNative.AppModel]::SetWindow($h, $appId, "`"$launcher`"", $appName, "$launcher,0") } catch { }
 
 # Titelleiste passend zum Windows-Farbmodus (hell/dunkel)
@@ -513,4 +524,5 @@ while (-not $p.HasExited) {
     }
 }
 Restore-ImeSetting
+Restart-Ime          # Hardware-Tastatur ist weg: Tastatur-App wieder im normalen Modus starten
 $mutex.ReleaseMutex()
