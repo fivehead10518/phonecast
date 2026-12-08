@@ -1,4 +1,4 @@
-# Screen Mirror for Android 1.0.4
+# Screen Mirror for Android 1.0.5
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -10,7 +10,7 @@ finds the device by itself, even after a new IP address.
 
 ## Requirements
 
-- Windows 10 or 11 (64-bit, also on ARM)
+- Windows 10 or 11 (64-bit; on Windows on ARM such as Snapdragon X, the native ARM64 build of scrcpy is installed)
 - Android device on the same Wi-Fi network as the PC, with *Wireless debugging* (Android 11 or later, no cable
   needed) – or with *USB debugging* and a USB cable for the first start
 - No administrator rights needed, no app on the Android device

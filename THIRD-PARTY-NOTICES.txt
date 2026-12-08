@@ -1,31 +1,61 @@
 Android Screen Mirror - third-party components
 ==============================================
 
-The following programs and libraries are included unmodified (from the official scrcpy package
-scrcpy-win64-v3.3.4). They belong to their respective authors and are licensed under the licenses named
-below. Source code and full license texts are available at the given addresses.
+The following programs and libraries are included unmodified (from the official scrcpy packages
+scrcpy-win64-v5.0.1 and scrcpy-winarm64-v5.0.1; the ARM64 builds are in app\arm64 and are installed on Windows on
+ARM). They belong to their respective authors and are licensed under the licenses named below. Source code and
+full license texts are available at the given addresses.
 
-scrcpy 3.3.4 (scrcpy.exe, scrcpy-server; the program icon is derived from scrcpy's icon.png)
-  Copyright (C) 2018 Genymobile, Copyright (C) 2018-2025 Romain Vimont
+scrcpy 5.0.1 (scrcpy.exe, scrcpy-server, scrcpy.png, disconnected.png; the program icon is derived from scrcpy's icon)
+  Copyright (C) 2018 Genymobile, Copyright (C) 2018-2026 Romain Vimont
   License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0
   Source: https://github.com/Genymobile/scrcpy
 
-Android Debug Bridge 1.0.41 / platform-tools 36.0.0 (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll)
+Android Debug Bridge 1.0.41 / platform-tools 37.0.1 (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll)
   Copyright (C) The Android Open Source Project
   License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0
   Source: https://android.googlesource.com/platform/packages/modules/adb
 
-SDL2 (SDL2.dll)
-  Copyright (C) 1997-2025 Sam Lantinga
+SDL3 3.4.18 (SDL3.dll)
+  Copyright (C) 1997-2026 Sam Lantinga
   License: zlib License - https://www.libsdl.org/license.php
   Source: https://github.com/libsdl-org/SDL
 
-FFmpeg (avcodec-61.dll, avformat-61.dll, avutil-59.dll, swresample-5.dll)
+FFmpeg 9.0.2 (avcodec-63.dll, avformat-63.dll, avutil-61.dll, swresample-7.dll)
   Copyright (C) the FFmpeg developers
   License: GNU Lesser General Public License 2.1 or later - https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
   Source: https://ffmpeg.org/download.html
 
-libusb (libusb-1.0.dll)
+dav1d 1.5.4 (AV1 decoder, built into avcodec-63.dll)
+  License: BSD 2-Clause License - https://code.videolan.org/videolan/dav1d/-/blob/master/COPYING
+  Source: https://code.videolan.org/videolan/dav1d
+  License text:
+
+    Copyright © 2018-2025, VideoLAN and dav1d authors
+    All rights reserved.
+    
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+    
+    1. Redistributions of source code must retain the above copyright notice, this
+       list of conditions and the following disclaimer.
+    
+    2. Redistributions in binary form must reproduce the above copyright notice,
+       this list of conditions and the following disclaimer in the documentation
+       and/or other materials provided with the distribution.
+    
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+    ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+    LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+    ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+libusb 1.0.30 (libusb-1.0.dll)
   Copyright (C) the libusb authors
   License: GNU Lesser General Public License 2.1 or later - https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
   Source: https://github.com/libusb/libusb

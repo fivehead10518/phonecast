@@ -2,7 +2,7 @@
 # Benoetigt nur Windows (C#-Compiler von .NET Framework 4.x ist enthalten), keinen Download.
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '1.0.4'
+$version = '1.0.5'
 $appId   = 'AndroidScreenMirror'
 $src     = $PSScriptRoot
 $publish = Join-Path (Split-Path -Parent $src) 'publish'          # Ziel: nur das ZIP zum Verteilen
@@ -38,6 +38,9 @@ $errs = & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfil
 if ($errs) { throw "Syntaxfehler in $appId.ps1 (PowerShell 5.1):`n$($errs -join "`n")" }
 Copy-Item $icon $appOut
 Copy-Item (Join-Path $src 'third_party\scrcpy\*') $appOut
+# ARM64-Ausgabe der scrcpy-Dateien, die sich unterscheiden: Setup.exe installiert sie auf Windows on ARM statt der x64-Dateien
+New-Item -ItemType Directory -Force (Join-Path $appOut 'arm64') | Out-Null
+Copy-Item (Join-Path $src 'third_party\scrcpy-arm64\*') (Join-Path $appOut 'arm64')
 Set-Content (Join-Path $appOut 'VERSION.txt') $version -Encoding ASCII
 
 # 5. Dokumentation

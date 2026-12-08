@@ -21,9 +21,9 @@ using WinNative;
 [assembly: AssemblyTitle("Android Screen Mirror Setup")]
 [assembly: AssemblyDescription("Android Screen Mirror Setup")]
 [assembly: AssemblyProduct("Android Screen Mirror")]
-[assembly: AssemblyVersion("1.0.4.0")]
-[assembly: AssemblyFileVersion("1.0.4.0")]
-[assembly: AssemblyInformationalVersion("1.0.4")]
+[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyFileVersion("1.0.5.0")]
+[assembly: AssemblyInformationalVersion("1.0.5")]
 
 namespace AppSetup
 {
@@ -32,7 +32,7 @@ namespace AppSetup
     {
         public const string Id = "AndroidScreenMirror";            // Ordner, Registry, App-ID
         public const string Name = "Android Screen Mirror";        // Anzeigename (Startmenue, Taskleiste, Apps)
-        public const string Version = "1.0.4";
+        public const string Version = "1.0.5";
         public const string Publisher = "Android Screen Mirror";
         public const string Exe = "AndroidScreenMirror.exe";       // Starter im Installationsordner
 
@@ -198,17 +198,24 @@ namespace AppSetup
             StopOwnProcesses(false);
             Directory.CreateDirectory(InstallDir);
 
-            // Programmdateien kopieren (unveraenderte Dateien werden uebersprungen)
-            var files = Directory.GetFiles(source, "*", SearchOption.AllDirectories);
-            var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < files.Length; i++)
+            // Programmdateien kopieren (unveraenderte Dateien werden uebersprungen). app\arm64\ enthaelt die ARM64-Ausgabe
+            // der scrcpy-Dateien, die sich unterscheiden: auf Windows on ARM (z. B. Snapdragon X) ersetzt sie die
+            // x64-Dateien im Programmordner - nativ statt emuliert -, sonst wird sie nicht installiert. Der Programmordner
+            // bleibt flach (kein arm64-Unterordner).
+            var plan = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // Ziel -> Quelle
+            string armDir = Path.Combine(source, "arm64");
+            foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+                if (!f.StartsWith(armDir + "\\", StringComparison.OrdinalIgnoreCase))
+                    plan[Path.Combine(InstallDir, f.Substring(source.Length).TrimStart('\\'))] = f;
+            if (IsArm64() && Directory.Exists(armDir))
+                foreach (var f in Directory.GetFiles(armDir)) plan[Path.Combine(InstallDir, Path.GetFileName(f))] = f;
+            var wanted = new HashSet<string>(plan.Keys, StringComparer.OrdinalIgnoreCase);
+            int done = 0;
+            foreach (var kv in plan)
             {
-                string rel = files[i].Substring(source.Length).TrimStart('\\');
-                string dest = Path.Combine(InstallDir, rel);
-                wanted.Add(dest);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                CopyFile(files[i], dest);
-                Progress(ctx, 10 + 70 * (i + 1) / files.Length);
+                Directory.CreateDirectory(Path.GetDirectoryName(kv.Key));
+                CopyFile(kv.Value, kv.Key);
+                Progress(ctx, 10 + 70 * (++done) / plan.Count);
             }
             // Setup.exe als Deinstallationsprogramm mitkopieren
             string uninstaller = Path.Combine(InstallDir, "Setup.exe");
@@ -340,6 +347,18 @@ namespace AppSetup
                     try { var p = Process.GetProcessById(pid); p.Kill(); p.WaitForExit(3000); } catch { }
                 }
             }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+
+        // Windows on ARM? IsWow64Process2 meldet die echte Prozessorarchitektur, auch wenn Setup selbst emuliert laeuft
+        // (ab Windows 10 1709; sonst Umgebungsvariable). Im Zweifel x64 - das laeuft auch auf ARM (emuliert).
+        static bool IsArm64()
+        {
+            try { ushort pm, nm; if (IsWow64Process2(Process.GetCurrentProcess().Handle, out pm, out nm)) return nm == 0xAA64; } catch { }
+            string a = Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") ?? Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE");
+            return string.Equals(a, "ARM64", StringComparison.OrdinalIgnoreCase);
         }
 
         static void CopyFile(string src, string dest)

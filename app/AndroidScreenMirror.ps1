@@ -411,6 +411,11 @@ $line = ($size | Where-Object { $_ -match 'Override size' } | Select-Object -Fir
 if (-not $line) { $line = ($size | Where-Object { $_ -match 'Physical size' } | Select-Object -First 1) }
 if ($line -match '(\d+)x(\d+)') { $devW = [int]$Matches[1]; $devH = [int]$Matches[2] }
 if ($devW -le 0 -or $devH -le 0) { $devW = 9; $devH = 20 }
+# "wm size" gilt für die natürliche Ausrichtung. Ist das Gerät gerade um 90° oder 270° gedreht (z. B. Tablet quer),
+# Breite und Höhe tauschen - sonst entstünde ein Hochkant-Fenster: scrcpy 5 passt das Fenster dann selbst an das
+# Querformat an, und Größe und Lage stimmen nicht mehr (scrcpy 3 zeigte stattdessen schwarze Ränder).
+$rot = (Invoke-Adb -s $target shell "dumpsys window displays | grep -m1 -oE 'mCurrentRotation=ROTATION_[0-9]+'") -join ' '
+if ($rot -match 'ROTATION_(90|270)') { $swap = $devW; $devW = $devH; $devH = $swap }
 
 # ---------------------------------------------------------------- Größe und Position
 # Größtes ganzzahliges Vielfaches des gekürzten Seitenverhältnisses, das auf den Bildschirm passt
