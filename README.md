@@ -8,6 +8,15 @@ finds the device by itself, even after a new IP address.
   <img src="docs/how-it-works.svg" width="860" alt="A Windows PC with a window showing the screen of an Android phone next to it: the picture goes to the PC over Wi-Fi, mouse and keyboard input goes to the phone.">
 </p>
 
+## Download
+
+[![Latest release](https://img.shields.io/github/v/release/fivehead10518/screen-mirror-for-android?label=latest%20release)](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest)
+
+**[Download the latest version](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest)** –
+under *Assets*, click `AndroidScreenMirror-<version>.zip`. One package for all Windows PCs (x64 and ARM64).
+What changed in each version: see [Release history](#release-history) and the
+[Releases page](https://github.com/fivehead10518/screen-mirror-for-android/releases).
+
 ## Requirements
 
 - Windows 10 or 11 (64-bit; on Windows on ARM such as Snapdragon X, the native ARM64 build of scrcpy is installed)
@@ -21,7 +30,7 @@ otherwise English. This applies to the app and the installer; there is nothing t
 ## Installation
 
 1. Download `AndroidScreenMirror-<version>.zip` from the
-   [Releases page](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest) and unzip it.
+   [latest release](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest) and unzip it.
 2. Double-click `Setup.exe`. Windows may ask for confirmation ("Windows protected your PC" → *More info* →
    *Run anyway*) because the program is not signed.
 3. Choose whether you want a desktop shortcut and click **Install**.
@@ -83,6 +92,18 @@ again.
   selected device in `%APPDATA%\AndroidScreenMirror\device.json`. Delete this file to use a different device.
   While the window is open, `ime-restore.json` in the same folder holds the original value of the on-screen
   keyboard setting, so it can be restored even after a crash.
+
+## Release history
+
+Full notes and downloads: [Releases page](https://github.com/fivehead10518/screen-mirror-for-android/releases).
+
+| Version | Date | Highlights |
+|---|---|---|
+| [1.0.5](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.5) | 2026-12-09 | scrcpy 5.0.1 with hardware decoding (about 5× less CPU load); native ARM64 on Windows on ARM; window opens in the device's orientation |
+| [1.0.4](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.4) | 2026-12-08 | The notice "Wireless debugging connected" is hidden while the window is open |
+| [1.0.3](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.3) | 2026-12-08 | No on-screen keyboard on the device while you type on the PC |
+| [1.0.2](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.2) | 2026-11-28 | Pair without a cable (pairing code); finds a new *Wireless debugging* port by itself |
+| [1.0.1](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.1) | 2026-11-28 | First release |
 
 ## Uninstall
 
