@@ -25,12 +25,11 @@ using WinNative;
 
 static class Launcher
 {
-    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
-
     [STAThread]
     static int Main()
     {
         long t0 = DateTime.UtcNow.Ticks;
+        Placeholder.PreviousForeground = Placeholder.GetForegroundWindow();   // z. B. Taskleiste/Explorer
         string dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         string script = Path.Combine(dir, "AndroidScreenMirror.ps1");
         string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
@@ -49,7 +48,9 @@ static class Launcher
         Process p = Process.Start(psi);
         if (ph == null) return 0;
 
-        AllowSetForegroundWindow(-1);  // das scrcpy-Fenster darf danach nach vorne kommen
+        // Kein AllowSetForegroundWindow(ASFW_ANY): das liesse JEDES Programm nach vorne (z. B. das unsichtbare
+        // scrcpy-Fenster von Mouse Bridge, das dann die Maus einfaengt). Der Platzhalter gibt den Vordergrund
+        // stattdessen selbst gezielt an das eigene scrcpy-Fenster weiter.
         ph.Script = p;
         Application.Run(ph);
         return 0;
@@ -212,4 +213,36 @@ sealed class Placeholder : Form
     protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
 
     protected override void OnFormClosed(FormClosedEventArgs e) { timer.Stop(); base.OnFormClosed(e); }
+
+    // ---- Vordergrund gezielt weitergeben ----
+    // Schliesst sich das aktive Fenster, aktiviert Windows das naechste in der Z-Reihenfolge - das kann das
+    // unsichtbare, immer obenliegende scrcpy-Fenster von Mouse Bridge sein, das dann die Maus einfaengt. Darum gibt
+    // der Platzhalter den Vordergrund vor dem Schliessen selbst ab: an das eigene scrcpy-Fenster (Nachricht vom
+    // Skript) oder sonst an das Fenster, das vor dem Klick vorne war.
+    public const int WM_HANDOFF = 0x8001;                  // WM_APP + 1, wParam = scrcpy-Fenster
+    public static IntPtr PreviousForeground;
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    bool handedOff;
+
+    void HandOff(IntPtr target)
+    {
+        if (handedOff) return;
+        handedOff = true;
+        if (GetForegroundWindow() != Handle) return;       // nicht vorne: Schliessen aktiviert nichts
+        if (target == IntPtr.Zero || !Win.IsWindow(target) || !IsWindowVisible(target))
+            target = PreviousForeground != IntPtr.Zero && Win.IsWindow(PreviousForeground) && IsWindowVisible(PreviousForeground)
+                     ? PreviousForeground : GetShellWindow();
+        SetForegroundWindow(target);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_HANDOFF) { HandOff(m.WParam); Close(); return; }
+        base.WndProc(ref m);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e) { HandOff(IntPtr.Zero); base.OnFormClosing(e); }
 }

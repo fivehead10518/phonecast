@@ -594,8 +594,11 @@ if ($Placeholder) {
         [WinNative.Win]::SetWindowPos($h, [IntPtr]::Zero, $pr.L, $pr.T, 0, 0, 0x0001 -bor 0x0004 -bor 0x0010) | Out-Null   # NOSIZE|NOZORDER|NOACTIVATE
     }
 }
-[WinNative.Win]::BringToFront($h)
-Close-Placeholder
+if ($Placeholder) {
+    # Der Platzhalter ist vorne: er gibt den Vordergrund selbst an das scrcpy-Fenster ab und schließt sich
+    [WinNative.Win]::PostMessage([IntPtr]$Placeholder, 0x8001, $h, [IntPtr]::Zero) | Out-Null
+    $Placeholder = 0
+}
 Write-StartLog 'Fenster fertig'
 
 # Hardware-Tastatur ist jetzt verbunden: Tastatur-App neu starten, damit sie das erkennt
