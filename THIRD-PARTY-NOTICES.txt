@@ -11,7 +11,7 @@ scrcpy 5.0.1 (scrcpy.exe, scrcpy-server, scrcpy.png, disconnected.png; the progr
   License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0
   Source: https://github.com/Genymobile/scrcpy
 
-Android Debug Bridge 1.0.41 / platform-tools 37.0.1 (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll)
+Android Debug Bridge 1.0.41 / platform-tools 37.0.3 (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll)
   Copyright (C) The Android Open Source Project
   License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0
   Source: https://android.googlesource.com/platform/packages/modules/adb
