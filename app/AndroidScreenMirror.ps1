@@ -446,13 +446,14 @@ $addr = if ($target -match '^\d+\.\d+\.\d+\.\d+:(\d+)$' -and [int]$Matches[1] -n
 $cfg.serial = $serial; $cfg.ip = $ip; $cfg.addr = $addr
 
 # Alles, was vom Gerät gebraucht wird, in einer einzigen Abfrage (jede adb-Abfrage kostet 0,1-0,3 s):
-# Bildschirmgröße, Tastatur-Einstellung, Tastatur-App, Gerätename
-$info = (Invoke-Adb -s $target shell "wm size; echo '#'; settings get secure show_ime_with_hard_keyboard; echo '#'; settings get secure default_input_method; echo '#'; getprop ro.product.model") -join "`n"
+# Bildschirmgröße, Tastatur-Einstellung, Tastatur-App, Gerätename, aktuelle Drehung
+$info = (Invoke-Adb -s $target shell "wm size; echo '#'; settings get secure show_ime_with_hard_keyboard; echo '#'; settings get secure default_input_method; echo '#'; getprop ro.product.model; echo '#'; dumpsys window displays | grep -m1 -oE 'mCurrentRotation=ROTATION_[0-9]+'") -join "`n"
 $parts = $info -split '(?m)^#\s*$'
 $size = if ($parts.Count -ge 1) { $parts[0] -split "`n" } else { @() }
 $imeNow  = if ($parts.Count -ge 2) { $parts[1].Trim() } else { '' }
 $imeComp = if ($parts.Count -ge 3) { $parts[2].Trim() } else { '' }
 $devModel = if ($parts.Count -ge 4) { $parts[3].Trim() } else { '' }
+$rot = if ($parts.Count -ge 5) { $parts[4].Trim() } else { '' }
 if ($devModel) { $cfg.model = $devModel }
 Write-StartLog 'Geräte-Infos gelesen'
 
@@ -465,7 +466,6 @@ if ($devW -le 0 -or $devH -le 0) { $devW = 9; $devH = 20 }
 # "wm size" gilt für die natürliche Ausrichtung. Ist das Gerät gerade um 90° oder 270° gedreht (z. B. Tablet quer),
 # Breite und Höhe tauschen - sonst entstünde ein Hochkant-Fenster: scrcpy 5 passt das Fenster dann selbst an das
 # Querformat an, und Größe und Lage stimmen nicht mehr (scrcpy 3 zeigte stattdessen schwarze Ränder).
-$rot = (Invoke-Adb -s $target shell "dumpsys window displays | grep -m1 -oE 'mCurrentRotation=ROTATION_[0-9]+'") -join ' '
 if ($rot -match 'ROTATION_(90|270)') { $swap = $devW; $devW = $devH; $devH = $swap }
 
 # ---------------------------------------------------------------- Größe und Position
