@@ -1,4 +1,4 @@
-# Screen Mirror for Android 1.0.6
+# Screen Mirror for Android 1.0.7
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -37,7 +37,9 @@ the app – after that you can unplug the cable. Devices already paired with thi
 
 ## Usage
 
-- The window opens in the right third of the screen, in the device's orientation and aspect ratio (no black bars).
+- The window opens in the right third of the screen at a fixed size, upright and in the device's aspect ratio (no
+  black bars). It does not turn with the device: if you rotate the phone, the picture turns inside the window.
+- The icon at the top left of the window does nothing when clicked, so a double-click there cannot close the window.
 - From the second start on, a placeholder window (Windows Mica style) appears right away at the exact place and
   size of the coming window; the picture replaces it as soon as it is ready. Closing it cancels the start.
 - Clicking the app icon again brings the window to the front.
@@ -67,6 +69,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/scree
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.0.7](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.7) | 2026-12-09 | Fixed window size, no longer changes when the device is rotated; no window menu or double-click close on the title-bar icon |
 | [1.0.6](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.6) | 2026-12-09 | Window appears right away (placeholder in Mica style); faster connection; adb 37.0.3 |
 | [1.0.5](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.5) | 2026-12-09 | scrcpy 5.0.1 with hardware decoding (about 5× less CPU load); native ARM64 on Windows on ARM; window opens in the device's orientation |
 | [1.0.4](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.4) | 2026-12-08 | The notice "Wireless debugging connected" is hidden while the window is open |

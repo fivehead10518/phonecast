@@ -444,8 +444,7 @@ namespace WinNative
     // ------------------------------------------------------------------ Feste Fenstergroesse
     // Haelt ein (auch fremdes) Fenster auf seiner Groesse, ohne den Ziehrahmen zu entfernen - so behaelt es die
     // regulaere Windows-Titelleistenhoehe. Groessenaenderungen (Ziehen am Rand, Andocken, Maximieren) werden sofort
-    // zurueckgesetzt; Verschieben bleibt moeglich. Ein Wechsel Hoch-/Querformat durch das Programm selbst
-    // (z. B. scrcpy beim Drehen des Geraets) wird uebernommen.
+    // zurueckgesetzt; Verschieben bleibt moeglich. Die Groesse ist immer fest (das Bild dreht nicht mit dem Geraet).
     public sealed class SizeLock
     {
         delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
@@ -506,7 +505,6 @@ namespace WinNative
             Win.RECT r; Win.GetWindowRect(hwnd, out r);
             int cw = r.R - r.L, ch = r.B - r.T;
             if (cw == w && ch == h) return;
-            if (!dragging && (cw > ch) != (w > h)) { w = cw; h = ch; return; }  // Drehung durch das Programm
             restoring = true;
             try
             {
@@ -526,6 +524,21 @@ namespace WinNative
     // ------------------------------------------------------------------ Fenster, Bildschirm, DPI
     public static class Win
     {
+        // Fenstermenue eines (auch fremden) Fensters: Klick aufs Symbol oben links oeffnet kein Menue und ein Doppelklick
+        // dort schliesst das Fenster nicht mehr (WTNCA_NOSYSMENU - das Symbol bleibt sichtbar, die Stelle zaehlt als
+        // Titelleiste). Im Menue per Rechtsklick auf die Titelleiste / Alt+Leertaste fehlen "Groesse aendern" und
+        // "Maximieren" - die Groesse ist fest.
+        [StructLayout(LayoutKind.Sequential)] struct WTA_OPTIONS { public uint Flags, Mask; }
+        [DllImport("uxtheme.dll")] static extern int SetWindowThemeAttribute(IntPtr h, int type, ref WTA_OPTIONS o, int size);
+        [DllImport("user32.dll")] static extern IntPtr GetSystemMenu(IntPtr h, bool revert);
+        [DllImport("user32.dll")] static extern bool DeleteMenu(IntPtr m, uint pos, uint flags);
+        public static void LockSystemMenu(IntPtr h)
+        {
+            WTA_OPTIONS o; o.Flags = 0x4; o.Mask = 0x4;                     // WTA_NONCLIENT: WTNCA_NOSYSMENU
+            try { SetWindowThemeAttribute(h, 1, ref o, Marshal.SizeOf(typeof(WTA_OPTIONS))); } catch { }
+            IntPtr m = GetSystemMenu(h, false);
+            if (m != IntPtr.Zero) { DeleteMenu(m, 0xF000 /*SC_SIZE*/, 0); DeleteMenu(m, 0xF030 /*SC_MAXIMIZE*/, 0); }
+        }
         [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);

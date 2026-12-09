@@ -446,14 +446,13 @@ $addr = if ($target -match '^\d+\.\d+\.\d+\.\d+:(\d+)$' -and [int]$Matches[1] -n
 $cfg.serial = $serial; $cfg.ip = $ip; $cfg.addr = $addr
 
 # Alles, was vom Gerät gebraucht wird, in einer einzigen Abfrage (jede adb-Abfrage kostet 0,1-0,3 s):
-# Bildschirmgröße, Tastatur-Einstellung, Tastatur-App, Gerätename, aktuelle Drehung
-$info = (Invoke-Adb -s $target shell "wm size; echo '#'; settings get secure show_ime_with_hard_keyboard; echo '#'; settings get secure default_input_method; echo '#'; getprop ro.product.model; echo '#'; dumpsys window displays | grep -m1 -oE 'mCurrentRotation=ROTATION_[0-9]+'") -join "`n"
+# Bildschirmgröße, Tastatur-Einstellung, Tastatur-App, Gerätename
+$info = (Invoke-Adb -s $target shell "wm size; echo '#'; settings get secure show_ime_with_hard_keyboard; echo '#'; settings get secure default_input_method; echo '#'; getprop ro.product.model") -join "`n"
 $parts = $info -split '(?m)^#\s*$'
 $size = if ($parts.Count -ge 1) { $parts[0] -split "`n" } else { @() }
 $imeNow  = if ($parts.Count -ge 2) { $parts[1].Trim() } else { '' }
 $imeComp = if ($parts.Count -ge 3) { $parts[2].Trim() } else { '' }
 $devModel = if ($parts.Count -ge 4) { $parts[3].Trim() } else { '' }
-$rot = if ($parts.Count -ge 5) { $parts[4].Trim() } else { '' }
 if ($devModel) { $cfg.model = $devModel }
 Write-StartLog 'Geräte-Infos gelesen'
 
@@ -463,10 +462,9 @@ $line = ($size | Where-Object { $_ -match 'Override size' } | Select-Object -Fir
 if (-not $line) { $line = ($size | Where-Object { $_ -match 'Physical size' } | Select-Object -First 1) }
 if ($line -match '(\d+)x(\d+)') { $devW = [int]$Matches[1]; $devH = [int]$Matches[2] }
 if ($devW -le 0 -or $devH -le 0) { $devW = 9; $devH = 20 }
-# "wm size" gilt für die natürliche Ausrichtung. Ist das Gerät gerade um 90° oder 270° gedreht (z. B. Tablet quer),
-# Breite und Höhe tauschen - sonst entstünde ein Hochkant-Fenster: scrcpy 5 passt das Fenster dann selbst an das
-# Querformat an, und Größe und Lage stimmen nicht mehr (scrcpy 3 zeigte stattdessen schwarze Ränder).
-if ($rot -match 'ROTATION_(90|270)') { $swap = $devW; $devW = $devH; $devH = $swap }
+# "wm size" gilt für die natürliche Ausrichtung (beim Handy hochkant). Das Bild bleibt immer in dieser Ausrichtung
+# (--capture-orientation=@0, siehe unten) - das Fenster hat damit immer dieselbe feste Größe, auch wenn das Gerät
+# gedreht wird oder beim Start quer liegt.
 
 # ---------------------------------------------------------------- Größe und Position
 # Größtes ganzzahliges Vielfaches des gekürzten Seitenverhältnisses, das auf den Bildschirm passt
@@ -550,7 +548,9 @@ $notifFile = Join-Path $dataDir 'asm_notif.sh'
 # erst nach dem Öffnen des Fensters ausgeführt (siehe unten) - verzögert so nicht das Bild
 function Hide-DebugNote { Invoke-Adb -s $target shell sh /data/local/tmp/asm_notif.sh 14400000 | Out-Null }
 
-$options = @("--serial=$target", "--keyboard=uhid", "--window-width=$imgW", "--window-height=$imgH", "--window-x=$posX", "--window-y=$posY")
+# --capture-orientation=@0: Bild fest in der natürlichen Ausrichtung des Geräts. Ohne das passt scrcpy 5 beim Drehen
+# die Fenstergröße an (das Fenster wurde dabei klein und kam nicht mehr auf die alte Größe zurück).
+$options = @("--serial=$target", "--keyboard=uhid", "--capture-orientation=@0", "--window-width=$imgW", "--window-height=$imgH", "--window-x=$posX", "--window-y=$posY")
 $p = Start-Process -FilePath (Join-Path $dir 'scrcpy.exe') -ArgumentList $options -WorkingDirectory $dir -NoNewWindow -PassThru
 Write-StartLog 'scrcpy gestartet'
 
@@ -583,6 +583,9 @@ $dark = [WinNative.Win]::AppsUseDarkMode()
 $GWL_STYLE = -16; $WS_MAXIMIZEBOX = 0x00010000
 $style = [WinNative.Win]::GetWindowLong($h, $GWL_STYLE) -band (-bnot $WS_MAXIMIZEBOX)
 [WinNative.Win]::SetWindowLong($h, $GWL_STYLE, $style) | Out-Null
+# Fenstersymbol oben links: Klick öffnet kein Menü, Doppelklick schließt nicht (Symbol bleibt sichtbar);
+# im Fenstermenü (Rechtsklick auf die Titelleiste, Alt+Leertaste) fehlen „Größe ändern“ und „Maximieren“
+[WinNative.Win]::LockSystemMenu($h)
 # SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
 [WinNative.Win]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0004 -bor 0x0010 -bor 0x0020) | Out-Null
 
@@ -621,6 +624,7 @@ while (-not $p.HasExited) {
     if ($now -ne $dark) {
         $dark = $now
         [WinNative.Win]::SetDarkTitleBar($h, $dark)
+        [WinNative.Win]::LockSystemMenu($h)           # nach einem Themenwechsel vorsichtshalber erneut
         [WinNative.Win]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0004 -bor 0x0010 -bor 0x0020) | Out-Null
     }
 }
