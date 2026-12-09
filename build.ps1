@@ -22,8 +22,9 @@ New-Item -ItemType Directory -Force $appOut | Out-Null
 
 # 1. Gemeinsamer Kern als DLL (fuer das App-Skript)
 Invoke-Csc /target:library "/out:$appOut\$appId.Native.dll" (Join-Path $src 'shared\Native.cs')
-# 2. Starter (ohne Konsole, mit Manifest und Symbol)
-Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" "/out:$appOut\$appId.exe" (Join-Path $src 'app\Launcher.cs')
+# 2. Starter (ohne Konsole, mit Manifest und Symbol; mit Platzhalterfenster, nutzt den gemeinsamen Kern)
+Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll `
+    "/out:$appOut\$appId.exe" (Join-Path $src 'app\Launcher.cs') (Join-Path $src 'shared\Native.cs')
 # 3. Installer (Setup.cs + gemeinsamer Kern in einer Datei)
 Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" /r:System.Management.dll /r:System.Core.dll `
     "/out:$release\Setup.exe" (Join-Path $src 'installer\Setup.cs') (Join-Path $src 'shared\Native.cs')

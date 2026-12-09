@@ -88,6 +88,7 @@ namespace WinNative
     {
         TaskDialogRunner runner; Thread thread; volatile bool stopped; volatile bool cancelled;
         readonly ManualResetEvent shown = new ManualResetEvent(false);
+        readonly ManualResetEvent stopEvent = new ManualResetEvent(false);   // beendet die Wartezeit sofort
         public bool Cancelled { get { return cancelled; } }
 
         public static BusyDialog Start(string title, string instruction, string content, int delayMs)
@@ -95,8 +96,7 @@ namespace WinNative
             var b = new BusyDialog();
             b.thread = new Thread(() =>
             {
-                Thread.Sleep(delayMs);
-                if (b.stopped) return;
+                if (b.stopEvent.WaitOne(delayMs) || b.stopped) return;
                 Win.SetThreadDpiAwarenessContext((IntPtr)(-4));
                 var page = new TaskDialogPage
                 {
@@ -117,7 +117,7 @@ namespace WinNative
 
         public void Stop()
         {
-            stopped = true;
+            stopped = true; stopEvent.Set();
             if (runner != null) { shown.WaitOne(3000); runner.CloseByCode(TaskDialogButtons.IdCancel); }
             if (thread != null) thread.Join(3000);
         }
@@ -537,6 +537,8 @@ namespace WinNative
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
         [DllImport("user32.dll")] public static extern bool AdjustWindowRectExForDpi(ref RECT r, int style, bool menu, int exStyle, uint dpi);

@@ -1,4 +1,4 @@
-# Screen Mirror for Android 1.0.5
+# Screen Mirror for Android 1.0.6
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -38,6 +38,8 @@ the app – after that you can unplug the cable. Devices already paired with thi
 ## Usage
 
 - The window opens in the right third of the screen, in the device's orientation and aspect ratio (no black bars).
+- From the second start on, a placeholder window (Windows Mica style) appears right away at the exact place and
+  size of the coming window; the picture replaces it as soon as it is ready. Closing it cancels the start.
 - Clicking the app icon again brings the window to the front.
 - The PC keyboard acts like a real keyboard on the device; the on-screen keyboard stays hidden while the window is
   open, and the notice *Wireless debugging connected* is hidden too.
@@ -48,8 +50,9 @@ the app – after that you can unplug the cable. Devices already paired with thi
   your own PC; if you no longer use the app, turn off debugging and the developer options again.
 - No data is sent to the internet – everything runs locally between the PC and the device. To find the device
   again, the app only checks your own local network.
-- Stored: the selected device (serial number, last addresses) in `%APPDATA%\AndroidScreenMirror\device.json`.
-  Delete this file to use a different device.
+- Stored: the selected device (serial number, last addresses, model name, window position) in
+  `%APPDATA%\AndroidScreenMirror\device.json` – delete this file to use a different device – and a short start log
+  (`startup.log`, kept under 64 KB) in the same folder.
 
 ## Troubleshooting
 
@@ -64,6 +67,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/scree
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.0.6](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.6) | 2026-12-09 | Window appears right away (placeholder in Mica style); faster connection; adb 37.0.3 |
 | [1.0.5](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.5) | 2026-12-09 | scrcpy 5.0.1 with hardware decoding (about 5× less CPU load); native ARM64 on Windows on ARM; window opens in the device's orientation |
 | [1.0.4](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.4) | 2026-12-08 | The notice "Wireless debugging connected" is hidden while the window is open |
 | [1.0.3](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.3) | 2026-12-08 | No on-screen keyboard on the device while you type on the PC |

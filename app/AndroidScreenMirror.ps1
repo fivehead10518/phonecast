@@ -12,7 +12,10 @@
 #     „Kein Android-Gerät gefunden“.
 # Einstellungen: %APPDATA%\AndroidScreenMirror\device.json  (löschen = anderes Gerät verwenden)
 # Dialoge: Windows-Aufgabendialog aus AndroidScreenMirror.Native.dll (gemeinsamer Kern, siehe source\shared).
+# Start-Protokoll (Dauer jedes Schritts): %APPDATA%\AndroidScreenMirror\startup.log
+# Parameter (vom Starter): -T0 = Zeitpunkt des Klicks (UTC-Ticks), -Placeholder = Fenster des Platzhalters
 
+param([long]$T0 = 0, [long]$Placeholder = 0)
 $ErrorActionPreference = 'Continue'
 $dir      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $adb      = Join-Path $dir 'adb.exe'
@@ -46,20 +49,41 @@ if (-not $first) {
     exit
 }
 
+# ---------------------------------------------------------------- Start-Protokoll
+New-Item -ItemType Directory -Force $dataDir | Out-Null
+$logFile = Join-Path $dataDir 'startup.log'
+$clickUtc = if ($T0 -gt 0) { New-Object DateTime $T0, ([DateTimeKind]::Utc) } else { [DateTime]::UtcNow }
+if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 64KB) {
+    Set-Content $logFile (Get-Content $logFile | Select-Object -Last 300) -Encoding UTF8   # nur die letzten Starts behalten
+}
+function Write-StartLog([string]$msg) {
+    $ms = ([DateTime]::UtcNow - $clickUtc).TotalMilliseconds
+    Add-Content $logFile ('{0:yyyy-MM-dd HH:mm:ss}  +{1,6:0} ms  {2}' -f [DateTime]::Now, $ms, $msg) -Encoding UTF8
+}
+Write-StartLog ('--- Start' + $(if ($Placeholder) { ' (mit Platzhalter)' } else { '' }))
+
+# Platzhalter des Starters (Fenster an der Stelle des kommenden Bildes). Schließt der Nutzer ihn, wird abgebrochen.
+function Close-Placeholder {
+    if ($script:Placeholder) { [WinNative.Win]::PostMessage([IntPtr]$script:Placeholder, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; $script:Placeholder = 0 }
+}
+function Test-PlaceholderClosedByUser { return ($script:Placeholder -and -not [WinNative.Win]::IsWindow([IntPtr]$script:Placeholder)) }
+
 # ---------------------------------------------------------------- Einstellungen
-# serial = gemerktes Gerät, ip = letzte IP, addr = letzte Adresse (ip:port) von Kabellosem Debugging
+# serial = gemerktes Gerät, ip = letzte IP, addr = letzte Adresse (ip:port) von Kabellosem Debugging,
+# model = Gerätename, win = Lage des Bildes (x,y,b,h) + Arbeitsbereich/DPI dazu (für den Platzhalter)
 function Read-Config {
     $c = $null
     if (Test-Path $cfgFile) { try { $c = Get-Content $cfgFile -Raw | ConvertFrom-Json } catch { } }
     if (-not $c) { $c = New-Object psobject }
-    foreach ($n in 'serial', 'ip', 'addr') {
+    foreach ($n in 'serial', 'ip', 'addr', 'model', 'win') {
         if ($c.PSObject.Properties.Name -notcontains $n) { $c | Add-Member -NotePropertyName $n -NotePropertyValue $null }
     }
     return $c
 }
-function Save-Config($serial, $ip, $addr) {
+function Save-Config {
     New-Item -ItemType Directory -Force $dataDir | Out-Null
-    [pscustomobject]@{ serial = $serial; ip = $ip; addr = $addr } | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
+    [pscustomobject]@{ serial = $cfg.serial; ip = $cfg.ip; addr = $cfg.addr; model = $cfg.model; win = $cfg.win } |
+        ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
 }
 $cfg = Read-Config
 
@@ -306,11 +330,19 @@ function Use-UsbDevice($d) {
 function Find-Device {
     Invoke-Adb start-server | Out-Null
 
-    # Bereits verbundene Geräte (WLAN und USB); mit gemerkter Seriennummer nur dieses Gerät
-    $connected = @(Get-AdbDevices | ForEach-Object {
-        $s = Test-Device $_.Id
-        if ($s) { [pscustomobject]@{ Id = $_.Id; Network = $_.Network; Serial = $s; Model = (Get-DeviceModel $_.Id); Ours = $false } }
-    })
+    # Bereits verbundene Geräte (WLAN und USB); mit gemerkter Seriennummer nur dieses Gerät. Die zuletzt
+    # benutzte Adresse zuerst prüfen und dann aufhören - andere verbundene Geräte kosten sonst je eine Abfrage.
+    $devs = @(Get-AdbDevices)
+    Write-StartLog "adb: $($devs.Count) Verbindung(en)"
+    if ($cfg.serial) { $devs = @($devs | Sort-Object { -not ($_.Id -eq $cfg.addr -or $_.Id -eq "$($cfg.ip):$port") }) }
+    $connected = @()
+    foreach ($d in $devs) {
+        $s = Test-Device $d.Id
+        if (-not $s) { continue }
+        $m = if ($cfg.serial) { $null } else { Get-DeviceModel $d.Id }      # Name nur für die Auswahl beim ersten Start
+        $connected += [pscustomobject]@{ Id = $d.Id; Network = $d.Network; Serial = $s; Model = $m; Ours = $false }
+        if ($cfg.serial -and $d.Network) { break }
+    }
 
     if (-not $cfg.serial) {
         # Erster Start: alle erreichbaren Geräte einsammeln und bei mehreren fragen
@@ -338,41 +370,50 @@ function Find-Device {
 
     # 1. Per WLAN verbunden?
     $net = $connected | Where-Object Network | Select-Object -First 1
-    if ($net) { return @($net.Id, $net.Serial) }
+    if ($net) { Write-StartLog 'Gerät: bestehende WLAN-Verbindung'; return @($net.Id, $net.Serial) }
 
     # 2. Zuletzt bekannte IP
     if ($cfg.ip) {
-        $s = Connect-Device "$($cfg.ip):$port"; if ($s) { return @("$($cfg.ip):$port", $s) }
+        $s = Connect-Device "$($cfg.ip):$port"; if ($s) { Write-StartLog 'Gerät: letzte IP (Port 5555)'; return @("$($cfg.ip):$port", $s) }
+        Write-StartLog 'letzte IP (Port 5555): nicht erreichbar'
     }
 
     # 3. Letzte Adresse von Kabellosem Debugging (gilt, bis WLAN oder Debugging am Gerät neu eingeschaltet wird)
     if ($cfg.addr) {
-        $s = Connect-Device $cfg.addr; if ($s) { return @($cfg.addr, $s) }
+        $s = Connect-Device $cfg.addr; if ($s) { Write-StartLog 'Gerät: letzte Adresse von Debugging über WLAN'; return @($cfg.addr, $s) }
+        Write-StartLog 'letzte Adresse von Debugging über WLAN: nicht erreichbar'
     }
 
     # 4. Per USB angeschlossen? -> WLAN-Modus einschalten und per WLAN verbinden
     $usb = $connected | Where-Object { -not $_.Network } | Select-Object -First 1
-    if ($usb) { return (Use-UsbDevice $usb) }
+    if ($usb) { Write-StartLog 'Gerät: USB'; return (Use-UsbDevice $usb) }
 
     # 5./6. Kabelloses Debugging (mDNS) oder neue IP im Heimnetz
     foreach ($t in (Get-NetworkTargets)) {
-        $s = Connect-Device $t; if ($s) { return @($t, $s) }
+        $s = Connect-Device $t; if ($s) { Write-StartLog 'Gerät: Suche im Netz (mDNS/Heimnetz)'; return @($t, $s) }
     }
+    Write-StartLog 'Suche im Netz (mDNS/Heimnetz): nichts gefunden'
 
     # 7. Kabelloses Debugging mit neuem Port auf der letzten IP
     $lastIp = $cfg.ip; if (-not $lastIp -and $cfg.addr) { $lastIp = ($cfg.addr -split ':')[0] }
-    return (Find-WirelessDebugging $lastIp)
+    $w = Find-WirelessDebugging $lastIp
+    Write-StartLog ('Portsuche Debugging über WLAN: ' + $(if ($w) { 'gefunden' } else { 'nichts gefunden' }))
+    return $w
 }
 
 # ---------------------------------------------------------------- Gerät suchen
 while ($true) {
-    # Suchanzeige erscheint nur, wenn die Suche länger als 1,5 s dauert
+    # Suchanzeige erscheint nur, wenn die Suche länger als 1,5 s dauert - mit Platzhalter gar nicht (er zeigt den Stand)
+    $busyDelay = if ($Placeholder) { 3600000 } else { 1500 }
     $busy = [WinNative.BusyDialog]::Start($appName, (T 'Android-Gerät wird gesucht …' 'Looking for your Android device …'),
-        (T 'Das dauert normalerweise nur wenige Sekunden.' 'This usually takes just a few seconds.'), 1500)
+        (T 'Das dauert normalerweise nur wenige Sekunden.' 'This usually takes just a few seconds.'), $busyDelay)
     $found = Find-Device
     $busy.Stop()
     if ($busy.Cancelled) { exit }
+    if (Test-PlaceholderClosedByUser) { Write-StartLog 'abgebrochen (Platzhalter geschlossen)'; exit }
     if ($found) { break }
+    Write-StartLog 'kein Gerät gefunden'
+    Close-Placeholder
 
     $page = New-Object WinNative.TaskDialogPage
     $page.Title = $appName
@@ -402,11 +443,21 @@ $target, $serial = $found
 $ip = if ($target -match '^(\d+\.\d+\.\d+\.\d+):') { $Matches[1] } else { $cfg.ip }
 # Adresse von Kabellosem Debugging merken (Port <> 5555); bei USB/5555 die bisherige behalten
 $addr = if ($target -match '^\d+\.\d+\.\d+\.\d+:(\d+)$' -and [int]$Matches[1] -ne $port) { $target } else { $cfg.addr }
-Save-Config $serial $ip $addr
+$cfg.serial = $serial; $cfg.ip = $ip; $cfg.addr = $addr
+
+# Alles, was vom Gerät gebraucht wird, in einer einzigen Abfrage (jede adb-Abfrage kostet 0,1-0,3 s):
+# Bildschirmgröße, Tastatur-Einstellung, Tastatur-App, Gerätename
+$info = (Invoke-Adb -s $target shell "wm size; echo '#'; settings get secure show_ime_with_hard_keyboard; echo '#'; settings get secure default_input_method; echo '#'; getprop ro.product.model") -join "`n"
+$parts = $info -split '(?m)^#\s*$'
+$size = if ($parts.Count -ge 1) { $parts[0] -split "`n" } else { @() }
+$imeNow  = if ($parts.Count -ge 2) { $parts[1].Trim() } else { '' }
+$imeComp = if ($parts.Count -ge 3) { $parts[2].Trim() } else { '' }
+$devModel = if ($parts.Count -ge 4) { $parts[3].Trim() } else { '' }
+if ($devModel) { $cfg.model = $devModel }
+Write-StartLog 'Geräte-Infos gelesen'
 
 # Bildschirmgröße des Geräts (für das exakte Seitenverhältnis)
 $devW = 0; $devH = 0
-$size = Invoke-Adb -s $target shell wm size
 $line = ($size | Where-Object { $_ -match 'Override size' } | Select-Object -First 1)
 if (-not $line) { $line = ($size | Where-Object { $_ -match 'Physical size' } | Select-Object -First 1) }
 if ($line -match '(\d+)x(\d+)') { $devW = [int]$Matches[1]; $devH = [int]$Matches[2] }
@@ -444,6 +495,9 @@ $third = [int]($waW / 3)
 $posX  = $wa.L + $waW - $third + [int](($third - $imgW) / 2)
 if ($posX + $imgW + $margin -gt $wa.R) { $posX = $wa.R - $margin - $imgW }
 $posY  = $wa.T + [int](($waH - $imgH - $frameH) / 2) + $frameTop
+# Für den Platzhalter beim nächsten Start merken (gilt nur, solange Arbeitsbereich und DPI gleich bleiben)
+$cfg.win = (@($posX, $posY, $imgW, $imgH, $wa.L, $wa.T, $wa.R, $wa.B, $dpi) | ForEach-Object { [string][int]$_ }) -join ','
+Save-Config
 
 # ---------------------------------------------------------------- Bildschirmtastatur am Gerät ausblenden
 # Die PC-Tastatur erscheint dem Gerät als echte Hardware-Tastatur (--keyboard=uhid). Zusätzlich wird für die
@@ -457,7 +511,8 @@ function Get-ImeSetting { (Invoke-Adb -s $target shell settings get secure $imeK
 # weiter die volle Bildschirmtastatur. Deshalb nach dem Verbinden und nach dem Ende einmal neu starten
 # (Android startet sie beim nächsten Textfeld von selbst wieder).
 function Restart-Ime {
-    $ime = (Invoke-Adb -s $target shell settings get secure default_input_method | Select-Object -First 1).Trim()
+    $ime = $imeComp      # schon beim Start gelesen
+    if (-not $ime) { $ime = (Invoke-Adb -s $target shell settings get secure default_input_method | Select-Object -First 1).Trim() }
     if ($ime -match '^([\w.]+)/') { Invoke-Adb -s $target shell am force-stop $Matches[1] | Out-Null }
 }
 function Restore-ImeSetting {
@@ -475,7 +530,7 @@ if (Test-Path $imeFile) {
     try { $r = Get-Content $imeFile -Raw | ConvertFrom-Json; if ($r.serial -eq $serial) { $imeOld = $r.value } } catch { }
 }
 if ($null -eq $imeOld) {
-    $imeOld = Get-ImeSetting
+    $imeOld = $imeNow
     if ($imeOld -notmatch '^(0|1|null)$') { $imeOld = $null }  # nicht lesbar: Einstellung nicht anfassen
 }
 if ($null -ne $imeOld -and $imeOld -ne '0') {
@@ -492,29 +547,30 @@ key=$(dumpsys notification --noredact 2>/dev/null | sed -n '/Notification List:/
 [ -n "$key" ] && cmd notification snooze --for "$1" "$key"
 '@
 $notifFile = Join-Path $dataDir 'asm_notif.sh'
-[System.IO.File]::WriteAllText($notifFile, ($notifScript -replace "`r`n", "`n"))
-Invoke-Adb -s $target push $notifFile /data/local/tmp/asm_notif.sh | Out-Null
+# erst nach dem Öffnen des Fensters ausgeführt (siehe unten) - verzögert so nicht das Bild
 function Hide-DebugNote { Invoke-Adb -s $target shell sh /data/local/tmp/asm_notif.sh 14400000 | Out-Null }
-Hide-DebugNote
 
 $options = @("--serial=$target", "--keyboard=uhid", "--window-width=$imgW", "--window-height=$imgH", "--window-x=$posX", "--window-y=$posY")
 $p = Start-Process -FilePath (Join-Path $dir 'scrcpy.exe') -ArgumentList $options -WorkingDirectory $dir -NoNewWindow -PassThru
+Write-StartLog 'scrcpy gestartet'
 
 # ---------------------------------------------------------------- Fenster einrichten
 $h = [IntPtr]::Zero
-for ($i = 0; $i -lt 300 -and -not $p.HasExited; $i++) {
+for ($i = 0; $i -lt 600 -and -not $p.HasExited; $i++) {
     $h = [WinNative.Win]::FindWindowOfProcess($p.Id, 'SDL_app')
     if ($h -ne [IntPtr]::Zero) {
         $c = New-Object WinNative.Win+RECT; [WinNative.Win]::GetClientRect($h, [ref]$c) | Out-Null
         if ($c.R -gt 0 -and $c.B -gt 0) { break }
     }
-    Start-Sleep -Milliseconds 100
+    if (Test-PlaceholderClosedByUser) {                           # Nutzer hat den Platzhalter geschlossen
+        Write-StartLog 'abgebrochen (Platzhalter geschlossen)'
+        try { $p.Kill() } catch { }
+        Restore-ImeSetting; exit
+    }
+    Start-Sleep -Milliseconds 50
 }
-if ($p.HasExited -or $h -eq [IntPtr]::Zero) { Restore-ImeSetting; exit }
-
-# Hardware-Tastatur ist jetzt verbunden: Tastatur-App neu starten, damit sie das erkennt
-Start-Sleep -Milliseconds 500
-Restart-Ime
+if ($p.HasExited -or $h -eq [IntPtr]::Zero) { Write-StartLog 'scrcpy-Fenster nicht erschienen'; Close-Placeholder; Restore-ImeSetting; exit }
+Write-StartLog 'scrcpy-Fenster da'
 
 try { [WinNative.AppModel]::SetWindow($h, $appId, "`"$launcher`"", $appName, "$launcher,0") } catch { }
 
@@ -529,6 +585,27 @@ $style = [WinNative.Win]::GetWindowLong($h, $GWL_STYLE) -band (-bnot $WS_MAXIMIZ
 [WinNative.Win]::SetWindowLong($h, $GWL_STYLE, $style) | Out-Null
 # SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
 [WinNative.Win]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0004 -bor 0x0010 -bor 0x0020) | Out-Null
+
+# Platzhalter ablösen: wurde er verschoben, kommt das Bild an seine Stelle; dann nach vorne und Platzhalter schließen
+if ($Placeholder) {
+    $pr = New-Object WinNative.Win+RECT; $sr = New-Object WinNative.Win+RECT
+    if ([WinNative.Win]::GetWindowRect([IntPtr]$Placeholder, [ref]$pr) -and [WinNative.Win]::GetWindowRect($h, [ref]$sr) -and
+        ($pr.L -ne $sr.L -or $pr.T -ne $sr.T)) {
+        [WinNative.Win]::SetWindowPos($h, [IntPtr]::Zero, $pr.L, $pr.T, 0, 0, 0x0001 -bor 0x0004 -bor 0x0010) | Out-Null   # NOSIZE|NOZORDER|NOACTIVATE
+    }
+}
+[WinNative.Win]::BringToFront($h)
+Close-Placeholder
+Write-StartLog 'Fenster fertig'
+
+# Hardware-Tastatur ist jetzt verbunden: Tastatur-App neu starten, damit sie das erkennt
+Start-Sleep -Milliseconds 500
+Restart-Ime
+# Hinweis „Debugging über WLAN verbunden“ zurückstellen (Skript einmal aufs Gerät kopieren)
+[System.IO.File]::WriteAllText($notifFile, ($notifScript -replace "`r`n", "`n"))
+Invoke-Adb -s $target push $notifFile /data/local/tmp/asm_notif.sh | Out-Null
+Hide-DebugNote
+Write-StartLog 'Tastatur und Hinweis erledigt'
 
 # Feste Größe: Ziehen am Rand, Andocken und Maximieren werden sofort zurückgesetzt, Verschieben bleibt möglich
 $sizeLock = [WinNative.SizeLock]::Start($h, $p.Id)
