@@ -1,4 +1,4 @@
-# Screen Mirror for Android 1.0.7
+# Screen Mirror for Android 1.0.8
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
@@ -69,6 +69,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/scree
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.0.8](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.8) | 2026-12-10 | Looking for your phone no longer briefly connects to other Android devices on the network (such as a tablet used by another program) |
 | [1.0.7](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.7) | 2026-12-09 | Fixed window size, no longer changes when the device is rotated; no window menu or double-click close on the title-bar icon |
 | [1.0.6](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.6) | 2026-12-09 | Window appears right away (placeholder in Mica style); faster connection; adb 37.0.3 |
 | [1.0.5](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.5) | 2026-12-09 | scrcpy 5.0.1 with hardware decoding (about 5× less CPU load); native ARM64 on Windows on ARM; window opens in the device's orientation |

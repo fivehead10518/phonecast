@@ -139,6 +139,10 @@ function Get-AdbDevices {
 function Get-NetworkTargets {
     $targets = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Invoke-Adb mdns services | Where-Object { $_ -match '_adb-tls-connect' })) {
+        # Gerät schon gewählt: nur dessen Eintrag (Name "adb-<Seriennummer>-…"). Sonst verband sich die Suche kurz
+        # mit fremden Geräten (z. B. dem Tablet eines anderen Programms) und trennte sie wieder - das konnte genau dann
+        # deren Verbindung stören, wenn beide gleichzeitig suchen (nach dem Standby).
+        if ($cfg.serial -and $line -match '^\s*adb-(\S+)-[^-\s]+\s' -and $Matches[1] -ne $cfg.serial) { continue }
         if ($line -match '(\d+\.\d+\.\d+\.\d+:\d+)') { $targets.Add($Matches[1]) }
     }
     $myIps = [System.Net.Dns]::GetHostAddresses([System.Net.Dns]::GetHostName()) | Where-Object {
