@@ -1,4 +1,4 @@
-// adb, scrcpy und Geraetesuche fuer Phonecast in Screen Mirror for Android
+// adb, scrcpy und Geraetesuche fuer die App-Fenster von Phonecast
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,9 +20,9 @@ using System.Windows.Threading;
 using WinNative;
 
 [assembly: AssemblyTitle("Phonecast")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
-[assembly: AssemblyProduct("Screen Mirror for Android")]
+[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyFileVersion("2.0.1.0")]
+[assembly: AssemblyProduct("Phonecast")]
 
 sealed class AppInfo { public string Name, Package, Version = ""; public bool System; public int Category = -1; }
 
@@ -63,7 +63,7 @@ static class Tools
     public static string Adb(string args, int timeoutMs) { return Run("adb.exe", args, timeoutMs); }
 }
 
-// ---------------------------------------------------------------- Geraet finden (gemerktes Geraet von Screen Mirror)
+// ---------------------------------------------------------------- Geraet finden (gemerktes Geraet des Hauptfensters)
 sealed class Device
 {
     public string Target, Model, Serial;
@@ -79,7 +79,7 @@ sealed class Device
     static string Saved()
     {
         string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), json = "";
-        foreach (string id in new[] { "ScreenMirrorForAndroid", "AndroidScreenMirror" })
+        foreach (string id in new[] { "Phonecast", "ScreenMirrorForAndroid", "AndroidScreenMirror" })
         {
             string f = Path.Combine(roaming, id, "device.json");
             if (File.Exists(f)) { json = File.ReadAllText(f); break; }
@@ -120,7 +120,7 @@ sealed class Device
             }
         }
         // Debugging ueber WLAN waehlt bei jedem Einschalten einen neuen Port; mDNS kommt nicht in jedem Netz an.
-        // Gesucht wird an der zuletzt benutzten Adresse und an der von Screen Mirror gemerkten.
+        // Gesucht wird an der zuletzt benutzten Adresse und an der vom Hauptfenster gemerkten.
         if ((DateTime.UtcNow - lastScan).TotalSeconds >= 30)
         {
             var hosts = new List<string>(); if (!string.IsNullOrEmpty(found)) hosts.Add(found.Split(':')[0]); if (ip != "") hosts.Add(ip);
@@ -141,7 +141,7 @@ sealed class Device
         }
         return null;
     }
-    // zuletzt funktionierende Adresse, auch ueber einen Neustart von Phonecast hinweg
+    // zuletzt funktionierende Adresse, auch ueber einen Neustart hinweg
     static readonly string foundFile = Path.Combine(Tools.Data, "adresse.txt");
     static string found = File.Exists(foundFile) ? File.ReadAllText(foundFile).Trim() : null;
     static DateTime lastScan = DateTime.MinValue;

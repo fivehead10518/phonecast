@@ -1,5 +1,5 @@
-// Screen Mirror for Android - Starter (ersetzt das fruehere VBScript)
-// Startet ScreenMirrorForAndroid.ps1 ohne sichtbares Konsolenfenster. Das eingebettete Manifest
+// Phonecast - Starter (ersetzt das fruehere VBScript)
+// Startet Phonecast.ps1 ohne sichtbares Konsolenfenster. Das eingebettete Manifest
 // (shared\app.manifest) dient dem Skript zugleich als Quelle fuer Common Controls 6 (Aufgabendialog).
 //
 // Platzhalter: Ist vom letzten Start bekannt, wo und wie gross das Fenster wird (device.json, "win"), zeigt der
@@ -18,10 +18,10 @@ using System.Threading;
 using System.Windows.Forms;
 using WinNative;
 
-[assembly: AssemblyTitle("Screen Mirror for Android")]
-[assembly: AssemblyProduct("Screen Mirror for Android")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyTitle("Phonecast")]
+[assembly: AssemblyProduct("Phonecast")]
+[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyFileVersion("2.0.1.0")]
 
 static class Launcher
 {
@@ -31,7 +31,7 @@ static class Launcher
         long t0 = DateTime.UtcNow.Ticks;
         Placeholder.PreviousForeground = Placeholder.GetForegroundWindow();   // z. B. Taskleiste/Explorer
         string dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-        string script = Path.Combine(dir, "ScreenMirrorForAndroid.ps1");
+        string script = Path.Combine(dir, "Phonecast.ps1");
         string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
                                  @"WindowsPowerShell\v1.0\powershell.exe");
 
@@ -120,8 +120,8 @@ sealed class Placeholder : Form
         try
         {
             Mutex m;
-            if (Mutex.TryOpenExisting(@"Local\ScreenMirrorForAndroid", out m)) { m.Dispose(); return null; }
-            string cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"ScreenMirrorForAndroid\device.json");
+            if (Mutex.TryOpenExisting(@"Local\Phonecast", out m)) { m.Dispose(); return null; }
+            string cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Phonecast\device.json");
             if (!File.Exists(cfg)) return null;
             string json = File.ReadAllText(cfg);
             Match w = Regex.Match(json, "\"win\"\\s*:\\s*\"([-0-9,]+)\"");
@@ -134,7 +134,7 @@ sealed class Placeholder : Form
             uint dpi; Win.RECT wa = Win.PrimaryWorkArea(out dpi);
             if (wa.L != v[4] || wa.T != v[5] || wa.R != v[6] || wa.B != v[7] || dpi != (uint)v[8]) return null;
             string model = n.Success ? Regex.Unescape(n.Groups[1].Value) : "";
-            if (model.Length == 0) model = "Screen Mirror for Android";
+            if (model.Length == 0) model = "Phonecast";
             var r = new Win.RECT { L = v[0], T = v[1], R = v[0] + v[2], B = v[1] + v[3] };
             var f = new Placeholder(r, model, Path.Combine(dir, "icon.ico"));
             f.CreateControl();                         // Fenster anlegen (Handle fuer das Skript)
@@ -168,7 +168,7 @@ sealed class Placeholder : Form
 
     static void SetCurrentProcessAppId()
     {
-        try { SetCurrentProcessExplicitAppUserModelID("ScreenMirrorForAndroid"); } catch { }
+        try { SetCurrentProcessExplicitAppUserModelID("Phonecast"); } catch { }
     }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 

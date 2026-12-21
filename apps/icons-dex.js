@@ -5,7 +5,7 @@
 //   PackageManager pm = ActivityThread.systemMain().getSystemContext().getPackageManager();
 //   for (String p : args) { Drawable d = pm.getApplicationIcon(p); Bitmap b = Bitmap.createBitmap(144, 144, ARGB_8888);
 //     Canvas c = new Canvas(b); d.setBounds(0, 0, 144, 144); d.draw(c);
-//     FileOutputStream o = new FileOutputStream("/data/local/tmp/smfa-icons/".concat(p)); b.compress(PNG, 100, o); o.close(); }
+//     FileOutputStream o = new FileOutputStream("/data/local/tmp/phonecast-icons/".concat(p)); b.compress(PNG, 100, o); o.close(); }
 //   System.exit(0);
 const crypto = require('crypto'), fs = require('fs');
 const T = { PM: 'Landroid/content/pm/PackageManager;', AT: 'Landroid/app/ActivityThread;', CI: 'Landroid/app/ContextImpl;', CTX: 'Landroid/content/Context;', L: 'Landroid/os/Looper;',
@@ -17,7 +17,7 @@ const M = { // Klasse, Name, Rueckgabe, Parameter
   draw: [T.D, 'draw', 'V', [T.C]], concat: [T.S, 'concat', T.S, [T.S]], fos: [T.FO, '<init>', 'V', [T.S]], comp: [T.B, 'compress', 'Z', [T.CF, 'I', T.OS]], close: [T.FO, 'close', 'V', []],
   exit: [T.SY, 'exit', 'V', ['I']], self: [T.ME, 'main', 'V', [T.SA]] };
 const F = { png: [T.CF, 'PNG', T.CF], argb: [T.BC, 'ARGB_8888', T.BC] };
-const DIR = '/data/local/tmp/smfa-icons/';
+const DIR = '/data/local/tmp/phonecast-icons/';
 const shorty = m => [m[2], ...m[3]].map(t => t.length > 1 ? 'L' : t).join('');
 const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const ms = Object.values(M), fsl = Object.values(F);

@@ -1,4 +1,4 @@
-// Phonecast - Handy-Apps am PC - in Screen Mirror for Android - nach dem Vorbild "Cast My Apps" der Googlebooks:
+// App-Fenster von Phonecast - nach dem Vorbild "Cast My Apps" der Googlebooks:
 // Jede Handy-App bekommt einen Eintrag im Startmenue (Startmenue.cs) -> die App laeuft auf dem Handy und erscheint hier in einem eigenen Fenster.
 // Das Bild kommt von scrcpy 5.1 (eigener virtueller Bildschirm). Der Fensterrahmen ist ein eigenes Fenster direkt darunter. Das Handy bleibt gesperrt.
 using System;
@@ -143,7 +143,7 @@ static class Icons
     {
         Directory.CreateDirectory(Dir);
         var want = apps.Select(a => a.Package).Where(p => !File.Exists(FileOf(p))).ToList(); if (want.Count == 0) return false;
-        const string R = "/data/local/tmp/smfa-icons"; string s = "-s " + d.Target + " ", tmp = Path.Combine(Tools.Data, "icons-neu"); bool any = false;
+        const string R = "/data/local/tmp/phonecast-icons"; string s = "-s " + d.Target + " ", tmp = Path.Combine(Tools.Data, "icons-neu"); bool any = false;
         Tools.Adb(s + "push \"" + Path.Combine(Path.GetDirectoryName(Tools.Dir), "icons.dex") + "\" " + R + ".dex", 10000);
         for (int round = 0; round < 8 && want.Count > 0; round++)
         {
@@ -593,7 +593,7 @@ sealed class CastWindow : Window
         {
             cardHead.Text = w == "connecting" ? Lang.T("Verbinde mit dem Handy …", "Connecting to your phone …") : w == "nophone" ? Lang.T("Kein Handy eingerichtet", "No phone set up") : w == "offline" ? Lang.T("Handy nicht verbunden", "Phone not connected") : Lang.T("Verbindung unterbrochen", "Connection lost");
             cardText.Text = w == "connecting" ? Lang.T(app.Name + " öffnet sich gleich.", app.Name + " opens in a moment.")
-                : w == "nophone" ? Lang.T("Verbinde dein Handy zuerst in „Screen Mirror for Android“.", "Connect your phone in Screen Mirror for Android first.")
+                : w == "nophone" ? Lang.T("Verbinde dein Handy zuerst in „Phonecast“.", "Connect your phone in Phonecast first.")
                 : w == "failed" ? Lang.T("Die Verbindung zum Handy bricht immer wieder ab.", "The connection to your phone keeps dropping.")
                 : w == "lost" ? Lang.T(app.Name + " öffnet sich wieder, sobald dein Handy im selben WLAN erreichbar ist.", app.Name + " opens again as soon as your phone is reachable on the same Wi-Fi.")
                 : Lang.T(app.Name + " öffnet sich, sobald dein Handy im selben WLAN erreichbar ist.", app.Name + " opens as soon as your phone is reachable on the same Wi-Fi.");
@@ -887,7 +887,7 @@ sealed class Hub
                 }
                 foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
                 list = tell || (DateTime.UtcNow - listed).TotalMinutes > 10; UpdateAudio(); Tell();
-                if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Deine Phonecast-Apps findest du im Startmenü.", "You'll find your Phonecast apps in the Start menu."), Icons.Phone(), null, null, false);
+                if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu."), Icons.Phone(), null, null, false);
                 if (!list) { connecting = false; StartCheck(); }
             });
             if (!list) return;
@@ -1017,12 +1017,12 @@ static class Program
     static int Main(string[] args)
     {
         AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges", false);      // Fenster beim Wechsel auf einen Monitor mit anderer Skalierung neu berechnen (ohne Zielversion im Programm sonst aus)
-        try { string was = Path.Combine(Path.GetDirectoryName(Tools.Data), "SmfaHandyApps"); if (Directory.Exists(was) && !Directory.Exists(Tools.Data)) Directory.Move(was, Tools.Data); } catch { }      // bis 2.0.0 hiess der Datenordner so
-        Directory.CreateDirectory(Tools.Data); bool first, stop = args.Contains("/quit"); string package = Handover.Package(args); var mutex = new Mutex(true, @"Local\SmfaHandyApps", out first);
-        var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SmfaHandyAppsToggle"); var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SmfaHandyAppsQuit");
+        try { string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); string was = Path.Combine(la, "SmfaHandyApps"); if (Directory.Exists(was) && !Directory.Exists(Tools.Data)) Directory.Move(was, Tools.Data); } catch { }      // fruehere Datenordner (Testfassungen) uebernehmen
+        Directory.CreateDirectory(Tools.Data); bool first, stop = args.Contains("/quit"); string package = Handover.Package(args); var mutex = new Mutex(true, @"Local\PhonecastApps", out first);
+        var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PhonecastAppsToggle"); var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PhonecastAppsQuit");
         if (!first)
         {   // laeuft schon: App weiterreichen oder kurz den Verbindungsstatus zeigen
-            foreach (Process p in Process.GetProcessesByName("Phonecast")) AllowSetForegroundWindow(p.Id);
+            foreach (Process p in Process.GetProcessesByName("PhonecastApps")) AllowSetForegroundWindow(p.Id);
             if (package != null) return Handover.Send(package) ? 0 : 1;
             (stop ? quit : toggle).Set(); return 0;
         }
@@ -1049,7 +1049,7 @@ static class Program
         var tray = new System.Windows.Forms.NotifyIcon { Icon = iconOff, Text = "Phonecast", Visible = true, ContextMenuStrip = menu };
         var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
         tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
-        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Deine Phonecast-Apps findest du im Startmenü.", "You'll find your Phonecast apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, false); };
+        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, false); };
         hub.Changed = delegate { status.Text = hub.State; tray.Icon = hub.Connected ? iconOn : iconOff; string t = "Phonecast: " + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
         hub.Changed();
         new Thread(delegate () { while (true) { int i = WaitHandle.WaitAny(new WaitHandle[] { toggle, quit }); app.Dispatcher.BeginInvoke((Action)delegate { if (i == 0) showState(); else hub.Quit(); }); } }) { IsBackground = true }.Start();

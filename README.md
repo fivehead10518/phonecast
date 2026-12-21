@@ -1,23 +1,21 @@
-# Screen Mirror for Android 2.0
+# Phonecast 2.0
 
-Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
-use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
-finds the device by itself, even after a new IP address.
-
-**New in 2.0: Phonecast.** Every app on your phone gets its own entry in the Windows Start menu and opens in its
-own window on the PC – like a Windows program, while the phone stays locked in your pocket.
+Brings your Android phone to your Windows PC – over Wi-Fi or USB. Every app on your phone gets its own entry in the
+Windows Start menu and opens in its own window on the PC, like a Windows program, while the phone stays locked in
+your pocket. A second window shows the whole screen of your phone or tablet. You use everything with the mouse and
+keyboard of the PC, and Phonecast finds the device by itself, even after a new IP address.
 
 <p align="center">
-  <img src="docs/how-it-works.svg" width="800" alt="A Windows PC next to an Android phone, connected over Wi-Fi: the same three apps from the phone open with Phonecast in three windows of different sizes on the PC, each with its own taskbar button.">
+  <img src="docs/how-it-works.svg" width="800" alt="A Windows PC next to an Android phone, connected over Wi-Fi: the same three apps from the phone open in three windows of different sizes on the PC, each with its own taskbar button.">
 </p>
 
 ## Download
 
-[![Latest release](https://img.shields.io/github/v/release/fivehead10518/screen-mirror-for-android?label=latest%20release)](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/fivehead10518/phonecast?label=latest%20release)](https://github.com/fivehead10518/phonecast/releases/latest)
 
-**[Download the latest version](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest)**
-(`ScreenMirrorForAndroid-<version>.zip` under *Assets*), unzip it and run `Setup.exe`. Older versions: see the
-[Release history](#release-history) and the [Releases page](https://github.com/fivehead10518/screen-mirror-for-android/releases).
+**[Download the latest version](https://github.com/fivehead10518/phonecast/releases/latest)**
+(`Phonecast-<version>.zip` under *Assets*), unzip it and run `Setup.exe`. Older versions: see the
+[Release history](#release-history) and the [Releases page](https://github.com/fivehead10518/phonecast/releases).
 
 ## Requirements
 
@@ -30,29 +28,18 @@ own window on the PC – like a Windows program, while the phone stays locked in
 1. On the device, turn on the developer options: *Settings → About phone* (or *About tablet*) → tap
    *Build number* 7 times.
 2. *Settings → System → Developer options* → turn on **Wireless debugging**.
-3. Start the app (*Screen Mirror for Android* in the Start menu). If it does not find a device, click **Pair device …**.
-4. On the device, tap *Wireless debugging → Pair device with pairing code*, enter the 6-digit code in the app and
-   click **Pair** (the app fills in the address by itself).
+3. Start *Phonecast* from the Start menu. If it does not find a device, click **Pair device …**.
+4. On the device, tap *Wireless debugging → Pair device with pairing code*, enter the 6-digit code in Phonecast and
+   click **Pair** (Phonecast fills in the address by itself).
 
 Alternatively via USB cable: turn on *USB debugging*, plug in the cable, allow the prompt on the device and start
-the app – after that you can unplug the cable. Devices already paired with this PC (for example by
+Phonecast – after that you can unplug the cable. Devices already paired with this PC (for example by
 [Mouse Bridge for Android](https://github.com/fivehead10518/mouse-bridge-for-android)) are found without pairing.
 
-## Usage
+## Your phone's apps on the PC
 
-- The window opens in the right third of the screen at a fixed size, upright and in the device's aspect ratio (no
-  black bars). It does not turn with the device: if you rotate the phone, the picture turns inside the window.
-- The icon at the top left of the window does nothing when clicked, so a double-click there cannot close the window.
-- From the second start on, a placeholder window (Windows Mica style) appears right away at the exact place and
-  size of the coming window; the picture replaces it as soon as it is ready. Closing it cancels the start.
-- Clicking the app icon again brings the window to the front.
-- The PC keyboard acts like a real keyboard on the device; the on-screen keyboard stays hidden while the window is
-  open, and the notice *Wireless debugging connected* is hidden too.
-
-## Phonecast
-
-- After installing, Phonecast puts the apps of your phone under *All apps* in the Start menu, in the *Phone* category, with
-  their real icons (a small phone badge marks them). Pin them to Start or the taskbar like any other app.
+- After installing, the apps of your phone appear under *All apps* in the Start menu, in the *Phone* category,
+  with their real icons (a small phone badge marks them). Pin them to Start or the taskbar like any other app.
 - Each app opens in its own window. The window is only as large as the app's picture (no black bars) and opens
   again at the place where you last closed it.
 - The phone stays locked and its screen can stay off. You can keep using the phone at the same time: its on-screen
@@ -63,19 +50,30 @@ the app – after that you can unplug the cable. Devices already paired with thi
   play the phone's sound on the PC.
 - Phone not connected? The app window opens anyway and shows *Phone not connected* with **Try again**. As soon as the
   phone is back on the Wi-Fi, the app starts in the same window by itself – also after a short drop during use.
-- Phonecast uses the device you set up in Screen Mirror for Android. It starts with Windows; to stop it,
-  choose *Quit* in the menu of the notification-area icon.
+- This part of Phonecast starts with Windows; to stop it, choose *Quit* in the menu of the notification-area icon.
+
+## The whole screen in one window
+
+- Clicking *Phonecast* in the Start menu or taskbar shows the whole screen of the device. The window opens in the
+  right third of the screen at a fixed size, upright and in the device's aspect ratio (no black bars). It does not
+  turn with the device: if you rotate the phone, the picture turns inside the window.
+- The icon at the top left of the window does nothing when clicked, so a double-click there cannot close the window.
+- From the second start on, a placeholder window (Windows Mica style) appears right away at the exact place and
+  size of the coming window; the picture replaces it as soon as it is ready. Closing it cancels the start.
+- Clicking the icon again brings the window to the front.
+- The PC keyboard acts like a real keyboard on the device; the on-screen keyboard stays hidden while the window is
+  open, and the notice *Wireless debugging connected* is hidden too.
 
 ## Security and privacy
 
 - *Wireless debugging* and *USB debugging* give connected PCs far-reaching access to the device. Pair only with
-  your own PC; if you no longer use the app, turn off debugging and the developer options again.
+  your own PC; if you no longer use Phonecast, turn off debugging and the developer options again.
 - No data is sent to the internet – everything runs locally between the PC and the device. To find the device
-  again, the app only checks your own local network.
+  again, Phonecast only checks your own local network.
 - Stored: the selected device (serial number, last addresses, model name, window position) in
-  `%APPDATA%\ScreenMirrorForAndroid\device.json` – delete this file to use a different device – and a short start log
+  `%APPDATA%\Phonecast\device.json` – delete this file to use a different device – and a short start log
   (`startup.log`, kept under 64 KB) in the same folder.
-- Phonecast: the list of apps, their icons, window positions and a short log in `%LOCALAPPDATA%\Phonecast`;
+- For the app windows: the list of apps, their icons, window positions and a short log in `%LOCALAPPDATA%\Phonecast`;
   the Start menu entries in your user's Start menu folder. Uninstalling removes the entries.
 
 ## Troubleshooting
@@ -87,28 +85,29 @@ the app – after that you can unplug the cable. Devices already paired with thi
 
 ## Release history
 
-Full notes and downloads: [Releases page](https://github.com/fivehead10518/screen-mirror-for-android/releases).
+Full notes and downloads: [Releases page](https://github.com/fivehead10518/phonecast/releases).
 
 | Version | Date | Highlights |
 |---|---|---|
-| [2.0.0](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v2.0.0) | 2026-12-21 | **Phonecast**: every phone app in the Start menu, each in its own window; the app is now called *Screen Mirror for Android* everywhere (before: *Android Screen Mirror*), settings are kept |
-| [1.0.8](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.8) | 2026-12-10 | Looking for your phone no longer briefly connects to other Android devices on the network (such as a tablet used by another program) |
-| [1.0.7](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.7) | 2026-12-09 | Fixed window size, no longer changes when the device is rotated; no window menu or double-click close on the title-bar icon |
-| [1.0.6](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.6) | 2026-12-09 | Window appears right away (placeholder in Mica style); faster connection; adb 37.0.3 |
-| [1.0.5](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.5) | 2026-12-09 | scrcpy 5.0.1 with hardware decoding (about 5× less CPU load); native ARM64 on Windows on ARM; window opens in the device's orientation |
-| [1.0.4](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.4) | 2026-12-08 | The notice "Wireless debugging connected" is hidden while the window is open |
-| [1.0.3](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.3) | 2026-12-08 | No on-screen keyboard on the device while you type on the PC |
-| [1.0.2](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.2) | 2026-11-28 | Pair without a cable (pairing code); finds a new *Wireless debugging* port by itself |
-| [1.0.1](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.1) | 2026-11-28 | First release |
+| [2.0.1](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.1) | 2026-12-21 | New name: **Phonecast** (program, folders, Start menu); settings, paired phone and window places are kept |
+| [2.0.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.0) | 2026-12-21 | Every phone app in the Start menu, each in its own window |
+| [1.0.8](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.8) | 2026-12-10 | Looking for your phone no longer briefly connects to other Android devices on the network (such as a tablet used by another program) |
+| [1.0.7](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.7) | 2026-12-09 | Fixed window size, no longer changes when the device is rotated; no window menu or double-click close on the title-bar icon |
+| [1.0.6](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.6) | 2026-12-09 | Window appears right away (placeholder in Mica style); faster connection; adb 37.0.3 |
+| [1.0.5](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.5) | 2026-12-09 | scrcpy 5.0.1 with hardware decoding (about 5× less CPU load); native ARM64 on Windows on ARM; window opens in the device's orientation |
+| [1.0.4](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.4) | 2026-12-08 | The notice "Wireless debugging connected" is hidden while the window is open |
+| [1.0.3](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.3) | 2026-12-08 | No on-screen keyboard on the device while you type on the PC |
+| [1.0.2](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.2) | 2026-11-28 | Pair without a cable (pairing code); finds a new *Wireless debugging* port by itself |
+| [1.0.1](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.1) | 2026-11-28 | First release |
 
 ## Uninstall
 
-*Settings → Apps → Installed apps → Screen Mirror for Android → Uninstall*. This also removes Phonecast and its
-Start menu entries. If you want, the settings are removed as well.
+*Settings → Apps → Installed apps → Phonecast → Uninstall*. This also removes the Start menu entries of your
+phone's apps. If you want, the settings are removed as well.
 
 ## Technology and licenses
 
-The app uses [scrcpy](https://github.com/Genymobile/scrcpy) and the Android Debug Bridge (adb). Screen Mirror for
-Android is licensed under the MIT License (`LICENSE`); licenses of the included components in `third_party/`:
+Phonecast uses [scrcpy](https://github.com/Genymobile/scrcpy) and the Android Debug Bridge (adb). Phonecast is
+licensed under the MIT License (`LICENSE`); licenses of the included components in `third_party/`:
 `THIRD-PARTY-NOTICES.txt`. "Android" is a trademark of Google LLC; this program is not affiliated with Google or
 Microsoft.

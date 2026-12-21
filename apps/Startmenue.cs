@@ -1,4 +1,4 @@
-// Phonecast: Handy-Apps als Eintraege unter "Alle Apps": je App eine Verknuepfung mit eigenem Symbol und eigener Windows-Kennung,
+// Apps des Handys als Eintraege unter "Alle Apps": je App eine Verknuepfung mit eigenem Symbol und eigener Windows-Kennung,
 // damit sie sich an Start und Taskleiste anheften lassen und das offene Fenster zur Anheftung gehoert.
 using System;
 using System.Collections.Generic;
@@ -69,12 +69,12 @@ static class Entries
     static readonly string Programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs), Common = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
     // nur die fest eingerichtete Version traegt sich ein, nicht ein Probelauf aus einem anderen Ordner
     static readonly string ProgramsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
-    static readonly bool Installed = new[] { Path.Combine(ProgramsDir, "ScreenMirrorForAndroid", "phonecast"), Path.Combine(ProgramsDir, "HandyApps") }
+    static readonly bool Installed = new[] { Path.Combine(ProgramsDir, "Phonecast", "apps") }
         .Any(d => string.Equals(Path.GetDirectoryName(Exe), d, StringComparison.OrdinalIgnoreCase));
     static int run;
 
     public static bool Has(AppInfo a) { return Read().Values.Any(v => v.StartsWith(a.Package + "\t", StringComparison.Ordinal)); }
-    public static string IdOf(AppInfo a) { string s = "HandyApps." + a.Package; return s.Length > 128 ? s.Substring(0, 128) : s; }
+    public static string IdOf(AppInfo a) { string s = "Phonecast.App." + a.Package; return s.Length > 128 ? s.Substring(0, 128) : s; }
     public static string ArgOf(AppInfo a) { return "/app:" + a.Package; }
     public static void Tag(IntPtr window, AppInfo a) { try { AppModel.SetWindow(window, IdOf(a), "\"" + Exe + "\" " + ArgOf(a), a.Name, AppIcons.Make(a) + ",0"); } catch (Exception ex) { Tools.Log("Kennung: " + ex.Message); } }
 
@@ -88,7 +88,7 @@ static class Entries
     // Geloescht und ueberschrieben wird nur, was nachweislich auf dieses Programm zeigt
     static bool Ours(string lnk)
     {
-        try { string s = Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(lnk)).Replace("\0", ""); return s.IndexOf("Phonecast.exe", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("HandyApps.exe", StringComparison.OrdinalIgnoreCase) >= 0; } catch { return false; }
+        try { string s = Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(lnk)).Replace("\0", ""); return new[] { "PhonecastApps.exe", "\\ScreenMirrorForAndroid\\phonecast\\Phonecast.exe", "HandyApps.exe" }.Any(e => s.IndexOf(e, StringComparison.OrdinalIgnoreCase) >= 0); } catch { return false; }      /* auch Eintraege frueherer Fassungen */
     }
     static void Delete(string file) { string p = Path.Combine(Programs, file); if (File.Exists(p) && Ours(p)) File.Delete(p); }
 
@@ -125,7 +125,7 @@ static class Entries
                 if (f != null)
                 {
                     string ico = AppIcons.Make(a), line = a.Package + "\t" + ico + "\t" + Exe, p = Path.Combine(Programs, f), was;
-                    if (!File.Exists(p) || !old.TryGetValue(f, out was) || was != line) { AppModel.CreateShortcut(p, Exe, ArgOf(a), Path.GetDirectoryName(Exe), ico, Lang.T("Phonecast: App auf dem Handy", "Phonecast: app on your phone"), IdOf(a)); made++; }
+                    if (!File.Exists(p) || !old.TryGetValue(f, out was) || was != line) { AppModel.CreateShortcut(p, Exe, ArgOf(a), Path.GetDirectoryName(Exe), ico, Lang.T("App auf dem Handy", "App on your phone"), IdOf(a)); made++; }
                     now[f] = line; if (made % 10 == 1) { var all = new Dictionary<string, string>(old, StringComparer.OrdinalIgnoreCase); foreach (var e in now) all[e.Key] = e.Value; Write(all); }      // bei einem Abbruch bleibt bekannt, was uns gehoert
                 }
             }
@@ -153,12 +153,15 @@ static class Entries
         try
         {
             using (var root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Start\TileProperties"))
+            {
+                foreach (string n in root.GetSubKeyNames().Where(n => n.StartsWith("W~HandyApps.", StringComparison.OrdinalIgnoreCase)).ToArray()) root.DeleteSubKeyTree(n, false);      // Kennung frueherer Testfassungen
                 foreach (AppInfo a in apps)
                     using (var k = root.CreateSubKey("W~" + IdOf(a)))
                     {
                         int want = CategoryOf(a); object v = k.GetValue("Category");
                         if (!(v is int) || (int)v != want) { k.SetValue("Category", want, Microsoft.Win32.RegistryValueKind.DWord); changed++; }
                     }
+            }
         }
         catch (Exception ex) { Tools.Log("Kategorien: " + ex.Message); }
         if (changed == 0 && !force) return;
@@ -175,7 +178,7 @@ static class Entries
 // ---------------------------------------------------------------- Klick auf einen Eintrag an das laufende Programm weitergeben
 static class Handover
 {
-    static readonly string Name = "SmfaHandyApps-" + System.Diagnostics.Process.GetCurrentProcess().SessionId + "-" + Environment.UserName;
+    static readonly string Name = "PhonecastApps-" + System.Diagnostics.Process.GetCurrentProcess().SessionId + "-" + Environment.UserName;
     public static string Package(string[] args)
     {
         string a = args.FirstOrDefault(x => x.StartsWith("/app:", StringComparison.Ordinal)); if (a == null) return null;

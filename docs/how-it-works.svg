@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 490" width="800" height="490" role="img" aria-labelledby="title desc">
-  <title id="title">How Screen Mirror for Android works</title>
-  <desc id="desc">A Windows PC next to an Android phone, connected over Wi-Fi. The same three apps are on the phone's home screen and, with Phonecast, open in three windows of different sizes on the PC, each with its own button in the taskbar. Open phone apps from the Start menu, resize them freely and use several at once while the phone stays usable.</desc>
+  <title id="title">How Phonecast works</title>
+  <desc id="desc">A Windows PC next to an Android phone, connected over Wi-Fi. The same three apps are on the phone's home screen and open in three windows of different sizes on the PC, each with its own button in the taskbar. Open phone apps from the Start menu, resize them freely and use several at once while the phone stays usable.</desc>
   <!-- Fluent styling as in the Mouse Bridge for Android picture (Windows blue #0078D4, Segoe UI, light surface, soft
        shadows); the phone wallpaper in green #30DD81 from the app icon. Few, large labels: GitHub shows the picture at
        about 570-880 px wide. -->

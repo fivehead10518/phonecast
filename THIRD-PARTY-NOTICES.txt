@@ -1,5 +1,5 @@
-Screen Mirror for Android - third-party components
-==============================================
+Phonecast - third-party components
+================================
 
 The following programs and libraries are included unmodified (from the official scrcpy packages
 scrcpy-win64-v5.0.1 and scrcpy-winarm64-v5.0.1; the ARM64 builds are in app\arm64 and are installed on Windows on
@@ -11,12 +11,12 @@ scrcpy 5.0.1 (scrcpy.exe, scrcpy-server, scrcpy.png, disconnected.png; the progr
   License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0
   Source: https://github.com/Genymobile/scrcpy
 
-Phonecast (app\phonecast\scrcpy, from the official package scrcpy-win64-v5.1):
+App windows (app\apps\scrcpy, from the official package scrcpy-win64-v5.1):
   scrcpy 5.1 (scrcpy.exe, scrcpy-server, scrcpy.png, disconnected.png) - Apache License 2.0, see above.
   MODIFIED: in scrcpy-server exactly one constant is changed - the combined virtual-display flags for Android 14 and
   later additionally contain VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED (1 << 16), so an app window on the PC does
   not take input focus or the on-screen keyboard away from the phone. The change is made at build time by
-  phonecast\server-anpassen.ps1 from the unmodified file in third_party\scrcpy-5.1.
+  apps\server-anpassen.ps1 from the unmodified file in third_party\scrcpy-5.1.
   The other files are the same components as listed below, in the versions shipped with scrcpy 5.1: adb (same file),
   SDL3 3.4.22, FFmpeg (libavcodec 63.24, libavformat 63.16, libavutil 61.19, swresample 7) and libusb 1.0.30.
 Android Debug Bridge 1.0.41 / platform-tools 37.0.3 (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll)
