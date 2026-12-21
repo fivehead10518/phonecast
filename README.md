@@ -1,8 +1,11 @@
-# Screen Mirror for Android 1.0.8
+# Screen Mirror for Android 2.0
 
 Shows the screen of your Android phone or tablet in a window on your Windows PC – over Wi-Fi or USB. You can
 use the device with the mouse and keyboard of the PC. One click on the icon in the taskbar is enough: the app
 finds the device by itself, even after a new IP address.
+
+**New in 2.0: phone apps.** Every app on your phone gets its own entry in the Windows Start menu and opens in its
+own window on the PC – like a Windows program, while the phone stays locked in your pocket.
 
 <p align="center">
   <img src="docs/how-it-works.svg" width="860" alt="A Windows PC with a window showing the screen of an Android phone next to it: the picture goes to the PC over Wi-Fi, mouse and keyboard input goes to the phone.">
@@ -13,7 +16,7 @@ finds the device by itself, even after a new IP address.
 [![Latest release](https://img.shields.io/github/v/release/fivehead10518/screen-mirror-for-android?label=latest%20release)](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest)
 
 **[Download the latest version](https://github.com/fivehead10518/screen-mirror-for-android/releases/latest)**
-(`AndroidScreenMirror-<version>.zip` under *Assets*), unzip it and run `Setup.exe`. Older versions: see the
+(`ScreenMirrorForAndroid-<version>.zip` under *Assets*), unzip it and run `Setup.exe`. Older versions: see the
 [Release history](#release-history) and the [Releases page](https://github.com/fivehead10518/screen-mirror-for-android/releases).
 
 ## Requirements
@@ -27,7 +30,7 @@ finds the device by itself, even after a new IP address.
 1. On the device, turn on the developer options: *Settings → About phone* (or *About tablet*) → tap
    *Build number* 7 times.
 2. *Settings → System → Developer options* → turn on **Wireless debugging**.
-3. Start the app (*Android Screen Mirror* in the Start menu). If it does not find a device, click **Pair device …**.
+3. Start the app (*Screen Mirror for Android* in the Start menu). If it does not find a device, click **Pair device …**.
 4. On the device, tap *Wireless debugging → Pair device with pairing code*, enter the 6-digit code in the app and
    click **Pair** (the app fills in the address by itself).
 
@@ -46,6 +49,23 @@ the app – after that you can unplug the cable. Devices already paired with thi
 - The PC keyboard acts like a real keyboard on the device; the on-screen keyboard stays hidden while the window is
   open, and the notice *Wireless debugging connected* is hidden too.
 
+## Phone apps
+
+- After installing, the apps of your phone appear under *All apps* in the Start menu, in the *Phone* category, with
+  their real icons (a small phone badge marks them). Pin them to Start or the taskbar like any other app.
+- Each app opens in its own window. The window is only as large as the app's picture (no black bars) and opens
+  again at the place where you last closed it.
+- The phone stays locked and its screen can stay off. You can keep using the phone at the same time: its on-screen
+  keyboard works as usual, while you type on the PC with the PC keyboard.
+- Apps protected with fingerprint, face or PIN, and content an app marks as secure, are not shown on the PC; the
+  window asks you to unlock on the phone instead.
+- A phone icon in the notification area shows whether the phone is connected (grey: not connected). Its menu can
+  play the phone's sound on the PC.
+- Phone not connected? The app window opens anyway and shows *Phone not connected* with **Try again**. As soon as the
+  phone is back on the Wi-Fi, the app starts in the same window by itself – also after a short drop during use.
+- The phone apps use the device you set up in Screen Mirror for Android. They start with Windows; to stop them,
+  choose *Quit* in the menu of the notification-area icon.
+
 ## Security and privacy
 
 - *Wireless debugging* and *USB debugging* give connected PCs far-reaching access to the device. Pair only with
@@ -53,8 +73,10 @@ the app – after that you can unplug the cable. Devices already paired with thi
 - No data is sent to the internet – everything runs locally between the PC and the device. To find the device
   again, the app only checks your own local network.
 - Stored: the selected device (serial number, last addresses, model name, window position) in
-  `%APPDATA%\AndroidScreenMirror\device.json` – delete this file to use a different device – and a short start log
+  `%APPDATA%\ScreenMirrorForAndroid\device.json` – delete this file to use a different device – and a short start log
   (`startup.log`, kept under 64 KB) in the same folder.
+- Phone apps: the list of apps, their icons, window positions and a short log in `%LOCALAPPDATA%\SmfaHandyApps`;
+  the Start menu entries in your user's Start menu folder. Uninstalling removes the entries.
 
 ## Troubleshooting
 
@@ -69,6 +91,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/scree
 
 | Version | Date | Highlights |
 |---|---|---|
+| [2.0.0](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v2.0.0) | 2026-12-21 | **Phone apps**: every phone app in the Start menu, each in its own window; the app is now called *Screen Mirror for Android* everywhere (before: *Android Screen Mirror*), settings are kept |
 | [1.0.8](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.8) | 2026-12-10 | Looking for your phone no longer briefly connects to other Android devices on the network (such as a tablet used by another program) |
 | [1.0.7](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.7) | 2026-12-09 | Fixed window size, no longer changes when the device is rotated; no window menu or double-click close on the title-bar icon |
 | [1.0.6](https://github.com/fivehead10518/screen-mirror-for-android/releases/tag/v1.0.6) | 2026-12-09 | Window appears right away (placeholder in Mica style); faster connection; adb 37.0.3 |
@@ -80,8 +103,8 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/scree
 
 ## Uninstall
 
-*Settings → Apps → Installed apps → Android Screen Mirror → Uninstall*. If you want, the settings are removed as
-well.
+*Settings → Apps → Installed apps → Screen Mirror for Android → Uninstall*. This also removes the phone apps and their
+Start menu entries. If you want, the settings are removed as well.
 
 ## Technology and licenses
 

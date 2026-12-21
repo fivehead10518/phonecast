@@ -1,4 +1,4 @@
-# Android Screen Mirror
+# Screen Mirror for Android
 # Startet scrcpy ohne Konsole, findet das Android-Gerät selbst (USB, WLAN, neue IP) und öffnet ein
 # Fenster in fester Größe ohne schwarze Ränder, mittig im rechten Drittel des Hauptbildschirms.
 #
@@ -10,23 +10,23 @@
 #     -> Portsuche für Kabelloses Debugging auf der letzten IP (Android wählt den Port zufällig).
 #   - Ohne Kabel: Gerät mit Kopplungscode koppeln (Kabelloses Debugging, Android 11+), Knopf im Hinweis
 #     „Kein Android-Gerät gefunden“.
-# Einstellungen: %APPDATA%\AndroidScreenMirror\device.json  (löschen = anderes Gerät verwenden)
-# Dialoge: Windows-Aufgabendialog aus AndroidScreenMirror.Native.dll (gemeinsamer Kern, siehe source\shared).
-# Start-Protokoll (Dauer jedes Schritts): %APPDATA%\AndroidScreenMirror\startup.log
+# Einstellungen: %APPDATA%\ScreenMirrorForAndroid\device.json  (löschen = anderes Gerät verwenden)
+# Dialoge: Windows-Aufgabendialog aus ScreenMirrorForAndroid.Native.dll (gemeinsamer Kern, siehe source\shared).
+# Start-Protokoll (Dauer jedes Schritts): %APPDATA%\ScreenMirrorForAndroid\startup.log
 # Parameter (vom Starter): -T0 = Zeitpunkt des Klicks (UTC-Ticks), -Placeholder = Fenster des Platzhalters
 
 param([long]$T0 = 0, [long]$Placeholder = 0)
 $ErrorActionPreference = 'Continue'
 $dir      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $adb      = Join-Path $dir 'adb.exe'
-$appId    = 'AndroidScreenMirror'      # gleiche ID wie die Startmenü-Verknüpfung -> ein Taskleisten-Symbol
-$appName  = 'Android Screen Mirror'
-$launcher = Join-Path $dir 'AndroidScreenMirror.exe'
+$appId    = 'ScreenMirrorForAndroid'      # gleiche ID wie die Startmenü-Verknüpfung -> ein Taskleisten-Symbol
+$appName  = 'Screen Mirror for Android'
+$launcher = Join-Path $dir 'ScreenMirrorForAndroid.exe'
 $dataDir  = Join-Path $env:APPDATA $appId
 $cfgFile  = Join-Path $dataDir 'device.json'
 $port     = 5555
 
-Add-Type -Path (Join-Path $dir 'AndroidScreenMirror.Native.dll')
+Add-Type -Path (Join-Path $dir 'ScreenMirrorForAndroid.Native.dll')
 [WinNative.TaskDialog]::IconSource = $launcher
 [WinNative.VisualStyles]::ManifestSource = $launcher
 function T([string]$de, [string]$en) { [WinNative.Lang]::T($de, $en) }
@@ -548,9 +548,9 @@ $notifScript = @'
 key=$(dumpsys notification --noredact 2>/dev/null | sed -n '/Notification List:/,/Snoozed notifications/p' | awk '/NotificationRecord\(.*pkg=android .*channel=DEVELOPER_IMPORTANT/ { k=$0; sub(/.*key=/,"",k); sub(/:.*/,"",k); print k; exit }')
 [ -n "$key" ] && cmd notification snooze --for "$1" "$key"
 '@
-$notifFile = Join-Path $dataDir 'asm_notif.sh'
+$notifFile = Join-Path $dataDir 'smfa_notif.sh'
 # erst nach dem Öffnen des Fensters ausgeführt (siehe unten) - verzögert so nicht das Bild
-function Hide-DebugNote { Invoke-Adb -s $target shell sh /data/local/tmp/asm_notif.sh 14400000 | Out-Null }
+function Hide-DebugNote { Invoke-Adb -s $target shell sh /data/local/tmp/smfa_notif.sh 14400000 | Out-Null }
 
 # --capture-orientation=@0: Bild fest in der natürlichen Ausrichtung des Geräts. Ohne das passt scrcpy 5 beim Drehen
 # die Fenstergröße an (das Fenster wurde dabei klein und kam nicht mehr auf die alte Größe zurück).
@@ -613,7 +613,7 @@ Start-Sleep -Milliseconds 500
 Restart-Ime
 # Hinweis „Debugging über WLAN verbunden“ zurückstellen (Skript einmal aufs Gerät kopieren)
 [System.IO.File]::WriteAllText($notifFile, ($notifScript -replace "`r`n", "`n"))
-Invoke-Adb -s $target push $notifFile /data/local/tmp/asm_notif.sh | Out-Null
+Invoke-Adb -s $target push $notifFile /data/local/tmp/smfa_notif.sh | Out-Null
 Hide-DebugNote
 Write-StartLog 'Tastatur und Hinweis erledigt'
 

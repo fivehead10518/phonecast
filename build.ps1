@@ -1,9 +1,9 @@
-# Baut Android Screen Mirror: Native-DLL, Starter, Setup.exe und das ZIP in ..\publish.
+# Baut Screen Mirror for Android: Native-DLL, Starter, Handy-Apps, Setup.exe und das ZIP in ..\publish.
 # Benoetigt nur Windows (C#-Compiler von .NET Framework 4.x ist enthalten), keinen Download.
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '1.0.8'
-$appId   = 'AndroidScreenMirror'
+$version = '2.0.0'
+$appId   = 'ScreenMirrorForAndroid'
 $src     = $PSScriptRoot
 $publish = Join-Path (Split-Path -Parent $src) 'publish'          # Ziel: nur das ZIP zum Verteilen
 $stage   = Join-Path ([IO.Path]::GetTempPath()) "$appId-build"     # Zwischenordner, wird am Ende geloescht
@@ -28,6 +28,21 @@ Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" /r:System.Wi
 # 3. Installer (Setup.cs + gemeinsamer Kern in einer Datei)
 Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" /r:System.Management.dll /r:System.Core.dll `
     "/out:$release\Setup.exe" (Join-Path $src 'installer\Setup.cs') (Join-Path $src 'shared\Native.cs')
+
+# 3b. Handy-Apps (WPF): eigenes Programm im Unterordner phone-apps, mit eigenem scrcpy 5.1. Dessen Server bekommt einen
+#     zusaetzlichen Android-Schalter, damit die Handy-App am PC dem Handy weder Fokus noch Bildschirmtastatur wegnimmt.
+$phone = Join-Path $src 'phone-apps'; $phoneOut = Join-Path $appOut 'phone-apps'
+New-Item -ItemType Directory -Force (Join-Path $phoneOut 'scrcpy') | Out-Null
+$fw = Split-Path $csc; $wpf = Join-Path $fw 'WPF'
+Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" `
+    "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$fw\System.Xaml.dll" /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    "/out:$phoneOut\HandyApps.exe" (Get-ChildItem $phone -Filter *.cs | ForEach-Object FullName)
+Copy-Item (Join-Path $phone 'icons.dex') $phoneOut
+Copy-Item (Join-Path $src 'third_party\scrcpy-5.1\*') (Join-Path $phoneOut 'scrcpy') -Exclude 'scrcpy-server'
+Copy-Item (Join-Path $src 'third_party\scrcpy\adb*'), (Join-Path $src 'third_party\scrcpy\AdbWin*') (Join-Path $phoneOut 'scrcpy')      # adb: dieselbe Datei wie fuer Screen Mirror
+& "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $phone 'server-anpassen.ps1') `
+    -Quelle (Join-Path $src 'third_party\scrcpy-5.1\scrcpy-server') -Ziel (Join-Path $phoneOut 'scrcpy\scrcpy-server')
+if ($LASTEXITCODE) { throw "scrcpy-server konnte nicht angepasst werden ($LASTEXITCODE)" }
 
 # 4. App-Skript als UTF-8 mit BOM (Windows PowerShell 5.1 braucht das fuer Umlaute)
 $ps1 = Get-Content (Join-Path $src "app\$appId.ps1") -Raw -Encoding UTF8

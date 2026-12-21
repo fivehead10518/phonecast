@@ -1,0 +1,77 @@
+// Zwischenstueck in der lokalen Verbindung zwischen scrcpy und dem Handy (nur 127.0.0.1).
+// scrcpy meldet die Fenstergroesse 1:1 in PC-Pixeln ans Handy. Der virtuelle Bildschirm soll aber die Dichte des Handys haben, also mehr Pixel:
+// nur diese eine Meldung (RESIZE_DISPLAY) wird umgerechnet, alles andere geht unveraendert durch.
+using System;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+
+class SizeLink
+{
+    readonly TcpListener listener; readonly Func<int, int, int[]> scale; readonly object gate = new object(); NetworkStream control; volatile bool closed;
+    public readonly int Port, AdbPort;
+    public SizeLink(Func<int, int, int[]> scale)
+    {
+        this.scale = scale; listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var t = new TcpListener(IPAddress.Loopback, 0); t.Start(); AdbPort = ((IPEndPoint)t.LocalEndpoint).Port; t.Stop();
+        Run(delegate { while (!closed) { TcpClient c = listener.AcceptTcpClient(); Run(delegate { Serve(c); }); } });
+    }
+    static void Run(Action a) { new Thread(delegate() { try { a(); } catch { } }) { IsBackground = true }.Start(); }
+    public void Close() { closed = true; try { listener.Stop(); } catch { } }
+
+    void Serve(TcpClient c)
+    {
+        var s = new TcpClient();
+        try
+        {
+            s.Connect(IPAddress.Loopback, AdbPort); c.NoDelay = s.NoDelay = true; NetworkStream a = c.GetStream(), b = s.GetStream();
+            Run(delegate { try { Up(a, b); } finally { c.Close(); s.Close(); } });
+            var buf = new byte[1 << 16]; int n; while ((n = b.Read(buf, 0, buf.Length)) > 0) a.Write(buf, 0, n);
+        }
+        finally { c.Close(); s.Close(); }
+    }
+    // Steuernachrichten einzeln weitergeben (nur die Steuerverbindung sendet ueberhaupt zum Handy)
+    void Up(NetworkStream a, NetworkStream b)
+    {
+        var buf = new byte[1 << 19]; int have = 0, n;
+        while ((n = a.Read(buf, have, buf.Length - have)) > 0)
+        {
+            have += n; int at = 0;
+            while (at < have)
+            {
+                int len = Length(buf, at, have - at); if (len < 0) { Tools.Log("Leitung: unbekannte Nachricht " + buf[at]); lock (gate) { control = null; b.Write(buf, at, have - at); } Pass(a, b); return; }
+                if (len == 0 || len > have - at) break;
+                if (buf[at] == 21) { int[] z = scale(buf[at + 1] << 8 | buf[at + 2], buf[at + 3] << 8 | buf[at + 4]); Put(buf, at, z[0], z[1]); }
+                lock (gate) { control = b; b.Write(buf, at, len); }
+                at += len;
+            }
+            Buffer.BlockCopy(buf, at, buf, 0, have - at); have -= at;
+        }
+    }
+    static void Pass(NetworkStream a, NetworkStream b) { var buf = new byte[1 << 16]; int n; while ((n = a.Read(buf, 0, buf.Length)) > 0) b.Write(buf, 0, n); }
+    static void Put(byte[] m, int i, int w, int h) { m[i] = 21; m[i + 1] = (byte)(w >> 8); m[i + 2] = (byte)w; m[i + 3] = (byte)(h >> 8); m[i + 4] = (byte)h; }
+    // Groesse selbst melden, z. B. wenn das Fenster auf einen Monitor mit anderer Skalierung wandert
+    public bool Send(int w, int h) { var m = new byte[5]; Put(m, 0, w, h); lock (gate) { if (control == null) return false; try { control.Write(m, 0, 5); return true; } catch { return false; } } }
+
+    // Laenge einer Nachricht nach scrcpy 5.1 (control_msg.c); 0: noch nicht vollstaendig, -1: unbekannt
+    static int Length(byte[] b, int i, int have)
+    {
+        switch (b[i])
+        {
+            case 0: return 14;
+            case 1: case 22: return have < 5 ? 0 : 5 + Int(b, i + 1);
+            case 2: return 32;
+            case 3: return 21;
+            case 4: case 8: case 10: case 18: return 2;
+            case 5: case 6: case 7: case 11: case 15: case 17: case 19: case 20: return 1;
+            case 9: return have < 14 ? 0 : 14 + Int(b, i + 10);
+            case 12: { if (have < 8) return 0; int n = 8 + b[i + 7]; return have < n + 2 ? 0 : n + 2 + (b[i + n] << 8 | b[i + n + 1]); }
+            case 13: return have < 5 ? 0 : 5 + (b[i + 3] << 8 | b[i + 4]);
+            case 14: return 3;
+            case 16: return have < 2 ? 0 : 2 + b[i + 1];
+            case 21: return 5;
+            default: return -1;
+        }
+    }
+    static int Int(byte[] b, int i) { return b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]; }
+}

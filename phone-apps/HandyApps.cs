@@ -1,0 +1,1059 @@
+// "Handy-Apps am PC" in Screen Mirror for Android - nach dem Vorbild "Cast My Apps" der Googlebooks:
+// Jede Handy-App bekommt einen Eintrag im Startmenue (Startmenue.cs) -> die App laeuft auf dem Handy und erscheint hier in einem eigenen Fenster.
+// Das Bild kommt von scrcpy 5.1 (eigener virtueller Bildschirm). Der Fensterrahmen ist ein eigenes Fenster direkt darunter. Das Handy bleibt gesperrt.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shell;
+using System.Windows.Threading;
+using WinNative;
+
+// ---------------------------------------------------------------- Fluent-Design: Farben, Schrift und Material von Windows 11
+static class Look
+{
+    public static readonly bool Dark = Win.AppsUseDarkMode();
+    public static readonly Brush Text = C("#FFFFFFFF", "#E4000000"), Soft = C("#C5FFFFFF", "#9E000000"), Hover = C("#0FFFFFFF", "#09000000"), Press = C("#0AFFFFFF", "#06000000"), Clear = C("#00FFFFFF", "#00FFFFFF"),
+        Field = C("#0FFFFFFF", "#B3FFFFFF"), FieldOn = C("#B31E1E1E", "#FFFFFFFF"), Stroke = C("#12FFFFFF", "#0F000000"), FieldLine = C("#8BFFFFFF", "#72000000"), Page = C("#FF202020", "#FFF3F3F3"), Thumb = C("#8BFFFFFF", "#72000000"),
+        Accent = AccentOf(), OnAccent = C("#FF000000", "#FFFFFFFF");
+    public static readonly FontFamily Font = new FontFamily("Segoe UI Variable Text, Segoe UI"), Title = new FontFamily("Segoe UI Variable Display, Segoe UI"), Small = new FontFamily("Segoe UI Variable Small, Segoe UI"), Glyphs = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+    static Brush C(string dark, string light) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Dark ? dark : light)); b.Freeze(); return b; }
+    // Akzentfarbe des Benutzers: im dunklen Modus die helle, im hellen Modus die dunkle Abstufung
+    static Brush AccentOf()
+    {
+        try
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"))
+            { var p = (byte[])k.GetValue("AccentPalette"); int i = Dark ? 4 : 16; var b = new SolidColorBrush(Color.FromRgb(p[i], p[i + 1], p[i + 2])); b.Freeze(); return b; }
+        }
+        catch { return C("#FF60CDFF", "#FF005FB8"); }
+    }
+    // Material hinter dem Fenster: 2 = Mica (App-Fenster), 1 = keins (Ausklapper, siehe Acrylic); dazu runde Ecken und Schatten von Windows
+    [StructLayout(LayoutKind.Sequential)] public struct Margins { public int L, R, T, B; }
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
+    public static void Backdrop(Window w, int kind, Margins m)
+    {
+        IntPtr h = new WindowInteropHelper(w).Handle; HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent; w.Background = Brushes.Transparent;
+        int dark = Dark ? 1 : 0, round = 2; Win.DwmSetWindowAttribute(h, 20, ref dark, 4); Win.DwmSetWindowAttribute(h, 33, ref round, 4); DwmExtendFrameIntoClientArea(h, ref m); Win.DwmSetWindowAttribute(h, 38, ref kind, 4);
+    }
+    // Acryl mit der Fluent-Toenung fuer Ausklapper. Das Windows-eigene Acryl (Art 3) kam hier nur als graue Flaeche an.
+    [StructLayout(LayoutKind.Sequential)] struct Accent_ { public int State, Flags; public uint Color; public int Anim; }
+    [StructLayout(LayoutKind.Sequential)] struct AttrData { public int Attr; public IntPtr Data; public int Size; }
+    [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref AttrData d);
+    public static void Acrylic(IntPtr h)
+    {
+        var a = new Accent_ { State = 4, Flags = 2, Color = Dark ? 0xC02C2C2C : 0xC0FCFCFC }; IntPtr p = Marshal.AllocHGlobal(16); Marshal.StructureToPtr(a, p, false);
+        var d = new AttrData { Attr = 19, Data = p, Size = 16 }; SetWindowCompositionAttribute(h, ref d); Marshal.FreeHGlobal(p);
+    }
+    public static void Extend(IntPtr h, int top) { var m = new Margins { T = top }; DwmExtendFrameIntoClientArea(h, ref m); }
+    public static TextBlock Label(string t, double size, double line, FontFamily font, FontWeight weight, Brush b) { return new TextBlock { Text = t, FontSize = size, LineHeight = line, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, FontFamily = font, FontWeight = weight, Foreground = b }; }
+    public static TextBlock Glyph(string g, double size, Brush b) { return new TextBlock { Text = g, FontFamily = Glyphs, FontSize = size, Foreground = b, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }; }
+
+    // Flacher Knopf mit runder Hervorhebung
+    public static Button Flat(object content, string name, Brush back, Brush hover, double radius)
+    {
+        var bd = new FrameworkElementFactory(typeof(Border), "bd"); bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius)); bd.SetValue(Border.BackgroundProperty, back);
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+        cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center); cp.SetValue(FrameworkElement.MarginProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        bd.AppendChild(cp);
+        var t = new ControlTemplate(typeof(Button)) { VisualTree = bd };
+        foreach (var p in new[] { UIElement.IsMouseOverProperty, UIElement.IsKeyboardFocusedProperty }) { var tr = new Trigger { Property = p, Value = true }; tr.Setters.Add(new Setter(Border.BackgroundProperty, hover, "bd")); t.Triggers.Add(tr); }
+        var pr = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true }; pr.Setters.Add(new Setter(UIElement.OpacityProperty, .7, "bd")); t.Triggers.Add(pr);
+        var b = new Button { Content = content, Template = t, HorizontalContentAlignment = HorizontalAlignment.Center, Foreground = Text, FontFamily = Font };
+        System.Windows.Automation.AutomationProperties.SetName(b, name); return b;
+    }
+}
+
+// ---------------------------------------------------------------- App-Symbole: echt vom Handy (icons.dex), bis dahin ein Buchstabe
+static class Icons
+{
+    static readonly string Dir = Path.Combine(Tools.Data, "icons");
+    static readonly Dictionary<string, ImageSource> cache = new Dictionary<string, ImageSource>();
+    static string FileOf(string pkg) { return Path.Combine(Dir, pkg + ".png"); }
+
+    public static ImageSource Get(AppInfo a)
+    {
+        ImageSource i; if (cache.TryGetValue(a.Package, out i)) return i;
+        if (!File.Exists(FileOf(a.Package))) return Letter(a);
+        try
+        {
+            var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.StreamSource = new MemoryStream(File.ReadAllBytes(FileOf(a.Package))); b.EndInit(); b.Freeze();
+            return cache[a.Package] = Round(b);
+        }
+        catch { return Letter(a); }
+    }
+    // Vollflaechige Symbole rund zuschneiden (wie auf dem Pixel), freigestellte alte Symbole bleiben, wie sie sind
+    static BitmapSource Round(BitmapSource b)
+    {
+        var px = new byte[4]; new FormatConvertedBitmap(b, PixelFormats.Bgra32, null, 0).CopyPixels(new Int32Rect(b.PixelWidth / 10, b.PixelHeight / 10, 1, 1), px, 4, 0); if (px[3] < 200) return b;
+        return Draw(delegate (DrawingContext dc) { dc.PushClip(new EllipseGeometry(new Point(72, 72), 72, 72)); dc.DrawImage(b, new Rect(0, 0, 144, 144)); dc.Pop(); });
+    }
+    static ImageSource Letter(AppInfo a)
+    {
+        return Draw(delegate (DrawingContext dc)
+        {
+            dc.DrawEllipse(Look.Accent, null, new Point(72, 72), 72, 72);
+            var si = new StringInfo(a.Name); string ch = si.LengthInTextElements > 0 ? si.SubstringByTextElements(0, 1).ToUpper() : "?";
+#pragma warning disable 618
+            var t = new FormattedText(ch, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Look.Font, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 68, Look.OnAccent);
+#pragma warning restore 618
+            dc.DrawText(t, new Point(72 - t.Width / 2, 72 - t.Height / 2));
+        });
+    }
+    static BitmapSource Draw(Action<DrawingContext> f)
+    {
+        var v = new DrawingVisual(); RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality); using (var dc = v.RenderOpen()) f(dc);
+        var b = new RenderTargetBitmap(144, 144, 96, 96, PixelFormats.Pbgra32); b.Render(v); b.Freeze(); return b;
+    }
+    public static DateTime Stamp(AppInfo a) { return File.Exists(FileOf(a.Package)) ? File.GetLastWriteTimeUtc(FileOf(a.Package)) : DateTime.MinValue; }
+    static void Phone(DrawingContext dc, Rect r, Brush fill, Brush cut)
+    {
+        dc.DrawRoundedRectangle(fill, null, r, r.Width * .2, r.Width * .2);
+        dc.DrawRoundedRectangle(cut, null, new Rect(r.X + r.Width * .2, r.Y + r.Height * .13, r.Width * .6, r.Height * .17), r.Width * .06, r.Width * .06);
+    }
+    // Telefon in der Akzentfarbe, fuer Meldungen
+    static ImageSource phone;
+    public static ImageSource Phone() { return phone ?? (phone = Draw(delegate (DrawingContext dc) { Phone(dc, new Rect(38, 12, 68, 120), Look.Accent, Look.Page); })); }
+    public static System.Drawing.Icon Tray(bool darkBar, bool on)
+    {
+        var conv = new BrushConverter(); Brush f = (Brush)conv.ConvertFromString(!on ? (darkBar ? "#7A7A7A" : "#9A9A9A") : darkBar ? "#FFFFFF" : "#1A1A1A"), c = (Brush)conv.ConvertFromString(darkBar ? "#202020" : "#FFFFFF");
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(Draw(delegate (DrawingContext dc) { Phone(dc, new Rect(34, 8, 76, 128), f, c); })));
+        var ms = new MemoryStream(); enc.Save(ms);
+        using (var b = new System.Drawing.Bitmap(ms)) using (var s = new System.Drawing.Bitmap(b, 32, 32)) return System.Drawing.Icon.FromHandle(s.GetHicon());
+    }
+
+    // Fehlende Symbole vom Handy holen. Stuerzt der Helfer an einer App ab, geht es ohne diese weiter.
+    public static bool Fetch(Device d, List<AppInfo> apps)
+    {
+        Directory.CreateDirectory(Dir);
+        var want = apps.Select(a => a.Package).Where(p => !File.Exists(FileOf(p))).ToList(); if (want.Count == 0) return false;
+        const string R = "/data/local/tmp/smfa-icons"; string s = "-s " + d.Target + " ", tmp = Path.Combine(Tools.Data, "icons-neu"); bool any = false;
+        Tools.Adb(s + "push \"" + Path.Combine(Path.GetDirectoryName(Tools.Dir), "icons.dex") + "\" " + R + ".dex", 10000);
+        for (int round = 0; round < 8 && want.Count > 0; round++)
+        {
+            Tools.Adb(s + "shell \"rm -rf " + R + "; mkdir -p " + R + "; CLASSPATH=" + R + ".dex app_process / Icons " + string.Join(" ", want) + " >/dev/null 2>&1\"", 60000);
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            Tools.Adb(s + "pull " + R + " \"" + tmp + "\"", 30000);
+            if (Directory.Exists(tmp))
+                foreach (string f in Directory.GetFiles(tmp))
+                    if (new FileInfo(f).Length > 0 && !File.Exists(FileOf(Path.GetFileName(f)))) { File.Move(f, FileOf(Path.GetFileName(f))); any = true; }
+            want = want.Where(p => !File.Exists(FileOf(p))).ToList(); if (want.Count > 0) want.RemoveAt(0);
+        }
+        Tools.Adb(s + "shell rm -rf " + R + " " + R + ".dex", 5000); if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+        return any;
+    }
+}
+
+// Bildschirmtastatur am Handy: War sie offen und klickt man ins PC-Fenster, blendet Android sie aus, ohne es der Handy-App zu sagen.
+// Die App haelt sie weiter fuer sichtbar, und erneutes Antippen des Feldes bewirkt nichts. Erst ein Wechsel der Tastatur loest das.
+static class PhoneKeys
+{
+    static int busy; static volatile bool again;
+    public static void Back(Device d)      // das Handy selbst wird wieder bedient
+    {
+        again = true; if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return;
+        ThreadPool.QueueUserWorkItem(delegate { try { while (again) { again = false; Fix(d); } } catch (Exception ex) { Tools.Log("Handy-Tastatur: " + ex.Message); } finally { Interlocked.Exchange(ref busy, 0); } });
+    }
+    static void Fix(Device d)
+    {
+        string s = "-s " + d.Target + " shell ";
+        for (int i = 0; i < 2; i++) { Thread.Sleep(200); if (!Stuck(Tools.Adb(s + "\"dumpsys input_method | grep -m1 -oE 'mInputShown=(true|false)'; dumpsys window windows | grep -E '^  Window #|mDisplayId=|non-default-visibility types:|mTopFocusedDisplayId='; echo @@E\"", 4000))) return; }
+        string[] ime = Tools.Adb(s + "\"settings get secure default_input_method; ime list -s\"", 4000).Split('\n').Select(l => l.Trim()).Where(l => Regex.IsMatch(l, @"^[\w.]+/[\w.$]+$")).ToArray();
+        // nie ueber eine Sprach-Eingabe: die schaltet kurz das Mikrofon ein
+        string other = ime.Skip(1).Where(l => l != ime[0] && !Regex.IsMatch(l, "(?i)voice|speech|asr|tts")).OrderByDescending(l => l.Contains("Autofill")).FirstOrDefault();
+        if (other == null) { Tools.Log("Handy-Tastatur haengt, keine zweite Eingabe zum Umschalten"); return; }
+        Tools.Adb(s + "\"ime set '" + other + "'; ime set '" + ime[0] + "' || ime set '" + ime[0] + "'\"", 6000); Tools.Log("Handy-Tastatur wieder eingeblendet");
+    }
+    // Ein Fenster am Handy verlangt die Tastatur, sie ist aber nicht da
+    static bool Stuck(string r)
+    {
+        if (!r.Contains("@@E") || !r.Contains("mInputShown=false") || !Regex.IsMatch(r, @"mTopFocusedDisplayId=0\b")) return false;
+        return Regex.Split(r, @"(?m)^  Window #").Any(w => Regex.IsMatch(w, @"mDisplayId=0\b") && Regex.IsMatch(w, @"types:[^\n]*\bime\b"));
+    }
+}
+// ---------------------------------------------------------------- Fenster einer Handy-App
+// Windows-Fenster mit Fluent-Titelleiste (Mica, 32 px, echte Windows-Knoepfe samt Andock-Layouts), darin liegt das randlose scrcpy-Fenster mit dem Bild.
+[ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ITaskbarList { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); }
+[ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class TaskbarList { }
+sealed class CastWindow : Window
+{
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    public static readonly object StartLock = new object();
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    static Win.RECT lastPlace; static bool havePlace; Win.RECT normal;       // letzte Stelle in echten Pixeln: gilt auch ueber Monitore mit verschiedener Skalierung hinweg
+
+    Device device; readonly Func<string, AppInfo> lookup;
+    AppInfo app; string first; Process proc; IntPtr stream, frame; int display = -1, busy; bool live, restricted = true, judged, seen, everFree, told; string why = ""; int chromeW = -1, chromeH, dens = 480, sentW, sentH; double zoomNow = 1; SizeLink link; DateTime sized = DateTime.MinValue; readonly DispatcherTimer resize = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) }; readonly Stopwatch since = new Stopwatch(); TextBlock cardGlyph, cardHead, cardText; public static event Action<string> ProtectedAtStart; volatile bool again; Process events; string[] tasksNow = new string[0]; readonly HashSet<string> ran = new HashSet<string>();
+    readonly Image icon = new Image { Width = 16, Height = 16 }, splash = new Image { Width = 96, Height = 96 };
+    readonly TextBlock title; readonly Border host, card; readonly Button backBtn; const int Bar = 32;
+    readonly DispatcherTimer poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) }, focus = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+    [DllImport("dwmapi.dll")] static extern bool DwmDefWindowProc(IntPtr h, int m, IntPtr w, IntPtr l, out IntPtr r);
+    [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] static extern IntPtr DefWindowProc(IntPtr h, int m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
+    [DllImport("user32.dll")] static extern bool IsWindowArranged(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int i, uint dpi);
+    public string Package { get { return app.Package; } }
+
+    public CastWindow(AppInfo a, Func<string, AppInfo> find, double shift)
+    {
+        lookup = find; app = a; first = a.Package;
+        WindowStartupLocation = WindowStartupLocation.Manual; MinWidth = 300; MinHeight = 320; FontFamily = Look.Font; Foreground = Look.Text; Background = Brushes.Transparent;
+        Rect wa = SystemParameters.WorkArea;
+        
+        {   // Standardgroesse: wie das Handy (Pixel: 427 x 952 dp), soweit der Bildschirm reicht
+            Height = Math.Min(952 + Bar + 8, wa.Height * .9); Width = Math.Min(427, (Height - Bar - 8) * .449) + 16;       // 8 px: unsichtbarer Anfassrand von Windows
+            Left = wa.Left + (wa.Width - Width) / 2; Top = wa.Top + (wa.Height - Height) / 2;
+        }
+
+        // Titelleiste nach Fluent: Zurueck, App-Symbol 16 px, Name in "Caption" (12/16); Minimieren, Maximieren und Schliessen zeichnet Windows selbst
+        backBtn = Look.Flat(Look.Glyph("\uE72B", 12, Look.Text), Lang.T("Zurück", "Back"), Look.Clear, Look.Hover, 4); backBtn.Width = 40; backBtn.Height = 28; backBtn.Margin = new Thickness(2, 0, 10, 0); backBtn.Focusable = false; backBtn.ToolTip = Lang.T("Zurück", "Back"); backBtn.Click += delegate { GoBack(); };
+        title = Look.Label("", 12, 16, Look.Small, FontWeights.Normal, Look.Text); title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(12, 0, 150, 0); title.TextTrimming = TextTrimming.CharacterEllipsis;
+        var bar = new DockPanel { Height = Bar }; bar.Children.Add(backBtn); bar.Children.Add(icon); bar.Children.Add(title);
+
+        // Geschuetzte Inhalte (Banking, Passwoerter ...): Hinweisseite statt eines schwarzen Bildes
+        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(24) };
+        cardGlyph = Look.Glyph("\uEA18", 40, Look.Accent); sp.Children.Add(cardGlyph); sp.Children.Add(cardIcon); RenderOptions.SetBitmapScalingMode(cardIcon, BitmapScalingMode.HighQuality);
+        var head = cardHead = Look.Label(Lang.T("Inhalt kann nicht übertragen werden", "Can't show this content"), 20, 28, Look.Title, FontWeights.SemiBold, Look.Text); head.Margin = new Thickness(0, 16, 0, 4);
+        var text = cardText = Look.Label(Lang.T("Dieser Inhalt ist geschützt und nur auf dem Handy sichtbar.", "This content is protected and only visible on your phone."), 14, 20, Look.Font, FontWeights.Normal, Look.Soft);
+        foreach (var t in new[] { head, text }) { t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.Wrap; sp.Children.Add(t); }
+        cardAct = Look.Label("", 14, 20, Look.Font, FontWeights.Normal, Look.OnAccent);
+        cardBtn = Look.Flat(cardAct, "", Look.Accent, Look.Accent, 4); cardBtn.MinWidth = 120; cardBtn.Padding = new Thickness(12, 0, 12, 0); cardBtn.HorizontalAlignment = HorizontalAlignment.Center; cardBtn.Height = 32; cardBtn.Margin = new Thickness(0, 24, 0, 0);
+        cardBtn.Click += delegate { if (!Offline) { GoBack(); return; } quick = 0; Wait("connecting"); if (Retry != null) Retry(); }; sp.Children.Add(cardBtn);
+        card = new Border { Child = sp, Background = Look.Page, Visibility = Visibility.Collapsed };
+
+        var inner = new Grid(); splash.VerticalAlignment = VerticalAlignment.Center; splash.HorizontalAlignment = HorizontalAlignment.Center;
+        RenderOptions.SetBitmapScalingMode(splash, BitmapScalingMode.HighQuality); RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        veil = new Image { Stretch = Stretch.Fill, Margin = new Thickness(-24), Effect = blur, Visibility = Visibility.Collapsed }; tint = new Border { Background = Look.Page, Opacity = 0 };
+        inner.ClipToBounds = true; inner.Children.Add(veil); inner.Children.Add(tint); inner.Children.Add(splash); inner.Children.Add(card); fade.Tick += delegate { Fade(); };
+        host = new Border { Background = Look.Page, Child = inner };
+        var all = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); all.Children.Add(bar); all.Children.Add(host); Content = all;
+
+        SourceInitialized += delegate
+        {
+            frame = new WindowInteropHelper(this).Handle; Look.Backdrop(this, 2, new Look.Margins { T = Px(Bar) }); HwndSource.FromHwnd(frame).AddHook(Frame); Win.SetWindowPos(frame, IntPtr.Zero, 0, 0, 0, 0, 0x37);      // FRAMECHANGED
+            Win.RECT own; if (Places().TryGetValue(app.Package, out own)) PutBack(own, 0); else if (havePlace) PutBack(lastPlace, shift);      // jede App wieder an ihrer eigenen Stelle
+            Entries.Tag(frame, app);       // eigene Kennung je App: gehoert in der Taskleiste zur angehefteten App
+            Dispatcher.BeginInvoke((Action)Fit, DispatcherPriority.Loaded);
+        };
+        LocationChanged += delegate { Place(); }; host.SizeChanged += delegate { Place(); };
+        StateChanged += delegate
+        {
+            int top = WindowState == WindowState.Maximized ? Inset() : 0; all.Margin = new Thickness(0, top * 96.0 / GetDpiForWindow(frame), 0, 0); Look.Extend(frame, Px(Bar) + top);
+            Dispatcher.BeginInvoke((Action)delegate { Place(); Fit(); }, DispatcherPriority.Loaded);
+        };
+        ContentRendered += delegate { rendered = true; if (device != null && !started) Start(); };
+        focus.Tick += delegate { GiveFocus(); Light(); Stay(); }; resize.Tick += delegate { resize.Stop(); Resize(); }; poll.Tick += delegate { Poll(); };
+        Closing += delegate { if (normal.R > normal.L) { lastPlace = normal; havePlace = true; Keep(app.Package, normal); } };
+        Closed += delegate
+        {
+            closed = true; poll.Stop(); focus.Stop(); resize.Stop(); fade.Stop(); live = false; Process ev = events; events = null; if (ev != null) try { ev.Kill(); } catch { } Process p = proc; IntPtr s = stream; if (p == null) return;
+            if (s != IntPtr.Zero) Win.PostMessage(s, 0x10, IntPtr.Zero, IntPtr.Zero);
+            string[] all2 = ran.ToArray(); Device dv = device;
+            ThreadPool.QueueUserWorkItem(delegate { Finish(p); Fresh(dv, all2, 18); });
+        };
+        Show(a);
+    }
+    // Wieder dort oeffnen, wo zuletzt ein Fenster war, aber immer ganz auf dem Bildschirm
+    // Stelle je App, auch ueber einen Neustart hinweg (echte Pixel)
+    static Dictionary<string, Win.RECT> places; static readonly string PlaceFile = Path.Combine(Tools.Data, "fenster.txt");
+    static Dictionary<string, Win.RECT> Places()
+    {
+        if (places != null) return places; places = new Dictionary<string, Win.RECT>();
+        try
+        {
+            if (File.Exists(PlaceFile)) foreach (string l in File.ReadAllLines(PlaceFile))
+            {
+                string[] f = l.Split('\t'); int a, b, c, d;
+                if (f.Length == 5 && int.TryParse(f[1], out a) && int.TryParse(f[2], out b) && int.TryParse(f[3], out c) && int.TryParse(f[4], out d) && c > a && d > b) places[f[0]] = new Win.RECT { L = a, T = b, R = c, B = d };
+            }
+        }
+        catch { }
+        return places;
+    }
+    static void Keep(string pkg, Win.RECT r)
+    {
+        Places()[pkg] = r;
+        try { File.WriteAllLines(PlaceFile, places.Select(kv => kv.Key + "\t" + kv.Value.L + "\t" + kv.Value.T + "\t" + kv.Value.R + "\t" + kv.Value.B).ToArray()); } catch { }
+    }
+    void PutBack(Win.RECT q, double shift)
+    {
+        Win.RECT mon, w; int s = (int)Math.Round(shift), cw = q.R - q.L, ch = q.B - q.T;
+        for (int i = 0; i < 2; i++)      // beim ersten Mal kann die Skalierung wechseln, dann gilt erst die zweite Groesse
+        {
+            Win.SetWindowPos(frame, IntPtr.Zero, q.L + s, q.T + s, cw, ch, 0x4 | 0x10); Win.MonitorOf(frame, out mon, out w);
+            cw = Math.Min(cw, w.R - w.L); ch = Math.Min(ch, w.B - w.T); q.L = Math.Max(w.L, Math.Min(q.L + s, w.R - cw)) - s; q.T = Math.Max(w.T, Math.Min(q.T + s, w.B - ch)) - s;
+        }
+        Win.SetWindowPos(frame, IntPtr.Zero, q.L + s, q.T + s, cw, ch, 0x4 | 0x10);
+    }
+    static void Finish(Process p) { try { if (!p.WaitForExit(1500)) p.Kill(); } catch { } }
+
+    // Viele Apps merken sich die Bildschirmdichte beim Prozessstart. Auch die Bildschirmgroesse. Wandert ein Prozess zwischen Handy und PC-Fenster,
+    // stimmen danach die Groessen nicht. Darum laeuft eine App auf jedem Bildschirm in einem frischen Prozess.
+    // "am kill" beendet nur Prozesse im Hintergrund: was am Handy vorne ist, Musik spielt oder telefoniert, bleibt; Benachrichtigungen kommen weiter.
+    public static void Fresh(Device dv, string[] pkgs, int tries)
+    {
+        var left = pkgs.Where(p => Regex.IsMatch(p, @"^[\w.]+$")).Distinct().ToList(); var pids = new Dictionary<string, string>();
+        for (int i = 0; i < tries && left.Count > 0; i++)
+        {
+            if (i > 0) Thread.Sleep(i < 7 ? 1500 : 5000);      // direkt nach dem Schliessen gilt die App noch kurz als vorne, manche gleichen danach noch ab
+            string r = Tools.Adb("-s " + dv.Target + " shell \"" + string.Join("; ", left.Select(p => "echo " + p + ":$(pidof " + p + "); am kill " + p + "; echo " + p + "=$(pidof " + p + ")")) + "\"", 6000);
+            foreach (string p in left.ToArray())
+            {   // Dienste (z. B. fuer Nachrichten) startet Android sofort neu: entscheidend ist, dass es ein anderer Prozess ist
+                Match v = Regex.Match(r, "(?m)^" + Regex.Escape(p) + @":([\d ]*)\s*$"), n = Regex.Match(r, "(?m)^" + Regex.Escape(p) + @"=([\d ]*)\s*$"); if (!v.Success || !n.Success) continue;
+                if (!pids.ContainsKey(p)) pids[p] = v.Groups[1].Value.Trim();
+                if (pids[p] == "") { left.Remove(p); continue; }      // lief gar nicht
+                if (n.Groups[1].Value.Trim() != pids[p]) { left.Remove(p); Tools.Log("App-Prozess beendet: " + p); }
+            }
+        }
+        foreach (string p in left) Tools.Log("App-Prozess laeuft weiter (vorne oder aktiv): " + p);
+    }
+    public void Stop() { Process p = proc; Close(); if (p != null) Finish(p); }
+
+    void Show(AppInfo a) { app = a; lock (ran) ran.Add(a.Package); Title = a.Name; title.Text = a.Name; icon.Source = AppIcons.Draw(a, 32); Icon = AppIcons.ForWindow(a); if (frame != IntPtr.Zero) { Entries.Tag(frame, a); Fit(); } splash.Source = cardIcon.Source = Icons.Get(a); }
+    int Inset() { uint d = GetDpiForWindow(frame); return GetSystemMetricsForDpi(33, d) + GetSystemMetricsForDpi(92, d); }      // so weit ragt ein maximiertes Fenster ueber den Bildschirm hinaus
+    int Px(double v) { return (int)Math.Round(v * GetDpiForWindow(frame) / 96.0); }
+
+    // Nur die obere Windows-Leiste wird durch unsere ersetzt: Anfassraender, Andocken, Schatten und Systemmenue bleiben die echten
+    IntPtr Frame(IntPtr h, int m, IntPtr w, IntPtr l, ref bool done)
+    {
+        IntPtr r;
+        if (m == 0x83 && w != IntPtr.Zero)        // WM_NCCALCSIZE
+        {
+            int top = Marshal.ReadInt32(l, 4); DefWindowProc(h, m, w, l); Marshal.WriteInt32(l, 4, top); done = true; return IntPtr.Zero;
+        }
+        if ((m == 0x84 || m == 0x2A2) && DwmDefWindowProc(h, m, w, l, out r)) { done = true; return r; }       // Windows-Knoepfe (auch Andock-Layouts beim Zeigen)
+        if (m == 0x86 && w == IntPtr.Zero && live && GetForegroundWindow() == stream) { done = true; return DefWindowProc(h, m, new IntPtr(1), l); }      // WM_NCACTIVATE
+        if (m == 0x24 && chromeW >= 0 && Sizes() != null)        // WM_GETMINMAXINFO: nie groesser als das Bild, das Android fuer die App zeichnet
+        {
+            DefWindowProc(h, m, w, l); double[] v = Sizes(); Win.RECT mx;
+            Marshal.WriteInt32(l, 24, Px(MinWidth)); Marshal.WriteInt32(l, 28, Px(MinHeight));
+            int tw = Marshal.ReadInt32(l, 32) - chromeW, th = Marshal.ReadInt32(l, 36) - chromeH, cw = tw, ch = th;
+            if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); }
+            if (v[0] > 0) cw = Math.Min(cw, (int)(ch * v[0])); else ch = Math.Min(ch, (int)(cw / -v[0]));
+            Marshal.WriteInt32(l, 32, Math.Max(cw + chromeW, Px(MinWidth))); Marshal.WriteInt32(l, 36, Math.Max(ch + chromeH, Px(MinHeight)));
+            Win.RECT mon, work; Win.MonitorOf(h, out mon, out work);
+            if (MaxRect(out mx)) { Marshal.WriteInt32(l, 8, mx.R - mx.L); Marshal.WriteInt32(l, 12, mx.B - mx.T); Marshal.WriteInt32(l, 16, mx.L - mon.L); Marshal.WriteInt32(l, 20, mx.T - mon.T); }
+            done = true; return IntPtr.Zero;
+        }
+        if (m == 0x214 && chromeW >= 0 && Sizes() != null)       // WM_SIZING: beim Ziehen das Seitenverhaeltnis der App einhalten
+        {
+            double[] v = Sizes(); var rc = (Win.RECT)Marshal.PtrToStructure(l, typeof(Win.RECT)); int e = w.ToInt32(), cw = rc.R - rc.L - chromeW, ch = rc.B - rc.T - chromeH;
+            if (v[1] > 0 && (e == 3 || e == 6)) cw = int.MaxValue;      // feste Groesse: Ziehen an oberer/unterer Kante bestimmt die Hoehe, die Breite folgt
+            else if (v[1] > 0 && (e == 1 || e == 2)) ch = int.MaxValue;
+            if (v[1] > 0) { if (cw == int.MaxValue) cw = (int)(Math.Min(ch, v[2]) * v[0]); if (ch == int.MaxValue) ch = (int)(Math.Min(cw, v[1]) / v[0]); }
+            Limit(v, ref cw, ref ch, v[1] > 0);
+            int nw = cw + chromeW, nh = ch + chromeH;
+            if (e == 1 || e == 4 || e == 7) rc.L = rc.R - nw; else rc.R = rc.L + nw;
+            if (e == 3 || e == 4 || e == 5) rc.T = rc.B - nh; else rc.B = rc.T + nh;
+            Marshal.StructureToPtr(rc, l, false); done = true; return new IntPtr(1);
+        }
+        if (m == 0x231) dragging = true; if (m == 0x232) { dragging = false; changed = DateTime.UtcNow; }      // Ziehen beginnt/endet
+        if (m == 0x2E0)       // WM_DPICHANGED: Monitor mit anderer Skalierung
+        {
+
+            Dispatcher.BeginInvoke((Action)delegate
+            {
+                if (!IsLoaded) return; bool max = WindowState == WindowState.Maximized; Look.Extend(frame, Px(Bar) + (max ? Inset() : 0));
+                Place(); Fit();
+            }, DispatcherPriority.Loaded);
+        }
+        if (m == 0x84)        // WM_NCHITTEST
+        {
+            r = DefWindowProc(h, m, w, l); if (r != new IntPtr(1)) { done = true; return r; }
+            Win.RECT q; Win.GetWindowRect(h, out q); int x = (short)(l.ToInt64() & 0xFFFF) - q.L, y = (short)(l.ToInt64() >> 16 & 0xFFFF) - q.T; bool z = IsZoomed(h);
+            if (!z && y < Px(5)) { done = true; return new IntPtr(12); }                     // obere Kante ziehen
+            if (y < Px(Bar) + (z ? Inset() : 0)) { int edge = Px(8); if (x < edge + Px(44)) return IntPtr.Zero; done = true; return new IntPtr(x < edge + Px(76) ? 3 : 2); }       // Symbol = Systemmenue, Rest = Titelleiste
+        }
+        return IntPtr.Zero;
+    }
+
+    Int32Rect Area()
+    {
+        Point a = host.PointToScreen(new Point(0, 0)), b = host.PointToScreen(new Point(host.ActualWidth, host.ActualHeight));
+        return new Int32Rect((int)Math.Round(a.X), (int)Math.Round(a.Y), Math.Max(1, (int)Math.Round(b.X - a.X)), Math.Max(1, (int)Math.Round(b.Y - a.Y)));
+    }
+    // Der virtuelle Bildschirm hat immer die Dichte des Handys; nur das Bild wird verkleinert. Viele Apps rechnen Schrift und Symbole mit der Dichte
+    // des Handys, das Layout aber mit der des Fensters: bei verschiedenen Werten wird alles zu gross, zu klein oder abgeschnitten.
+    static readonly Dictionary<string, int> densities = new Dictionary<string, int>();
+    public static int Density(Device dv)
+    {
+        lock (densities)
+        {
+            int k; if (densities.TryGetValue(dv.Target, out k)) return k;
+            MatchCollection m = Regex.Matches(Tools.Adb("-s " + dv.Target + " shell wm density", 4000), @"density: (\d+)"); if (m.Count == 0) return 480;
+            return densities[dv.Target] = int.Parse(m[m.Count - 1].Groups[1].Value);      // eine eigene Einstellung (Anzeigegroesse) steht zuletzt
+        }
+    }
+    void Wanted(out int w, out int h) { Int32Rect a = Area(); Scale(a.Width, a.Height, Zoom(), dens, limit, out w, out h); }
+    // Der Video-Encoder im Handy setzt selten kurz aus. scrcpy begrenzt das Bild dann dauerhaft, und zwar ohne das Seitenverhaeltnis zu halten:
+    // die Grenze hier uebernehmen, damit das Bild nie gestaucht wird
+    volatile int limit = 3840;
+    void Limited(int max) { if (max < 640 || max >= limit) return; limit = max; Tools.Log("Handy begrenzt das Bild auf " + max + ": Groesse im richtigen Verhaeltnis neu anfordern"); if (live) Dispatcher.BeginInvoke((Action)delegate { changed = DateTime.UtcNow; resize.Stop(); resize.Start(); }); }
+    static void Scale(int aw, int ah, double zoom, int k, int most, out int w, out int h)
+    {
+        double q = k / 160.0 / zoom; q = Math.Min(q, Math.Min((double)most / Math.Max(aw, ah), 2160.0 / Math.Min(aw, ah)));      // sehr grosse Fenster: Android zeichnet weniger Flaeche, dafuer groesser
+        w = Math.Max(2, (int)Math.Round(aw * q) & ~1); h = Math.Max(2, (int)Math.Round(ah * q) & ~1);
+    }
+    int[] ToPhone(int pw, int ph) { int w, h; Scale(pw, ph, zoomNow, dens, limit, out w, out h); if (w != sentW || h != sentH) { sentW = w; sentH = h; sized = DateTime.UtcNow; } return new[] { w, h }; }
+    void Resize()
+    {
+        if (!live || link == null || WindowState == WindowState.Minimized) return;
+        int w, h; Wanted(out w, out h); if (w == sentW && h == sentH) return; if (link.Send(w, h)) { sentW = w; sentH = h; sized = DateTime.UtcNow; }
+    }
+    // scrcpy passt sein Fenster nach einem Groessenwechsel selbst an: wieder genau in den Rahmen legen
+    void Stay()
+    {
+        if (!live || restricted || WindowState == WindowState.Minimized) return;
+        Win.RECT q; Win.GetWindowRect(stream, out q); Int32Rect a = Area(); if (q.L != a.X || q.T != a.Y || q.R - q.L != a.Width || q.B - q.T != a.Height) Place();
+    }
+    int shapeW, shapeH, shapeC;
+    void Place()
+    {
+        if (IsLoaded && frame != IntPtr.Zero && WindowState == WindowState.Normal && !IsIconic(frame)) { Win.RECT q; Win.GetWindowRect(frame, out q); if (!IsWindowArranged(frame) && q.L > -30000 && q.T > -30000) normal = q;      /* nie die versteckte Lage eines minimierten Fensters merken */ Int32Rect a = Area(); chromeW = q.R - q.L - a.Width; chromeH = q.B - q.T - a.Height; }
+        if (!live || WindowState == WindowState.Minimized || !IsLoaded) return;
+        zoomNow = Zoom(); int ww, wh; Wanted(out ww, out wh); if (ww != sentW || wh != sentH) { resize.Stop(); resize.Start(); }
+        if (restricted) { veilW = 0; return; }
+        Int32Rect r = Area(); if (r.Width != veilW || r.Height != veilH) { if (veilW > 0) Cover(); veilW = r.Width; veilH = r.Height; }
+        Win.SetWindowPos(stream, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, 0x4 | 0x10 | 0x4000);      // NOZORDER | NOACTIVATE | ASYNCWINDOWPOS
+        int c = WindowState == WindowState.Maximized || IsWindowArranged(frame) ? 0 : Px(8); if (r.Width == shapeW && r.Height == shapeH && c == shapeC) return; shapeW = r.Width; shapeH = r.Height; shapeC = c;
+        SetWindowRgn(stream, c == 0 ? IntPtr.Zero : CreateRoundRectRgn(0, -2 * c, r.Width + 1, r.Height + 1, 2 * c, 2 * c), true);      // unten rund wie das Windows-Fenster
+    }
+    // Groessenwechsel: Bis das Handy in der neuen Groesse gezeichnet hat, liegt das letzte Bild weich unscharf im Fenster, in der Mitte das App-Symbol.
+    readonly Image veil; readonly Border tint; readonly System.Windows.Media.Effects.BlurEffect blur = new System.Windows.Media.Effects.BlurEffect { Radius = 0, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
+    readonly DispatcherTimer fade = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
+    int veilW, veilH; bool covered, dragging; double alpha = 1; volatile int texW, texH; DateTime changed, texAt; Stopwatch step = new Stopwatch();
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    void Cover()
+    {
+        changed = DateTime.UtcNow; if (covered) return;
+        if (alpha > .95) veil.Source = Snapshot();      // sonst liegt das vorige Bild noch darunter
+        covered = true; alpha = 0; veil.Visibility = Visibility.Visible;
+        int seen2 = 0; EventHandler drawn = null; drawn = delegate { if (++seen2 < 3) return; CompositionTarget.Rendering -= drawn; if (covered) SetLayeredWindowAttributes(stream, 0, 0, 2); }; CompositionTarget.Rendering += drawn;      // erst ausblenden, wenn die Momentaufnahme wirklich gezeichnet ist
+        Soften(28, .45, 160); step.Restart(); fade.Start();
+    }
+    void Soften(double radius, double shade, int ms)
+    {
+        var t = new Duration(TimeSpan.FromMilliseconds(ms)); var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        blur.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, new DoubleAnimation(radius, t) { EasingFunction = ease }); tint.BeginAnimation(OpacityProperty, new DoubleAnimation(shade, t) { EasingFunction = ease });
+        splash.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, t) { EasingFunction = ease });
+    }
+    BitmapSource Snapshot()
+    {
+        try
+        {
+            Win.RECT q; Win.GetWindowRect(stream, out q); int w = q.R - q.L, h = q.B - q.T; if (w < 8 || h < 8) return null;
+            using (var big = new System.Drawing.Bitmap(w, h)) using (var small = new System.Drawing.Bitmap(w / 2, h / 2))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(big)) { IntPtr dc = g.GetHdc(); PrintWindow(stream, dc, 2); g.ReleaseHdc(dc); }
+                using (var g = System.Drawing.Graphics.FromImage(small)) g.DrawImage(big, 0, 0, w / 2, h / 2);
+                IntPtr b = small.GetHbitmap(); try { var s = Imaging.CreateBitmapSourceFromHBitmap(b, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); s.Freeze(); return s; } finally { DeleteObject(b); }
+            }
+        }
+        catch (Exception ex) { Tools.Log("Momentaufnahme: " + ex.Message); return null; }
+    }
+    void Fade()
+    {
+        if (!live) { fade.Stop(); return; }
+        double dt = step.ElapsedMilliseconds; step.Restart(); DateTime now = DateTime.UtcNow; double idle = (now - changed).TotalMilliseconds;
+        if (covered)
+        {
+            bool fits = texW - sentW >= 0 && texW - sentW <= 18 && texH - sentH >= 0 && texH - sentH <= 18 && !resize.IsEnabled;
+            if (!fits && !dragging && !resize.IsEnabled && idle > 700 && texAt > sized && (now - texAt).TotalMilliseconds > 500)
+            {   // genau eine Seite gekappt, die andere wie verlangt: das Handy begrenzt
+                bool okW = Math.Abs(texW - sentW) <= 18, okH = Math.Abs(texH - sentH) <= 18; if (okW != okH && (okW ? texH < sentH : texW < sentW)) Limited(Math.Max(texW, texH) & ~15);
+            }
+            if (dragging || !(fits && idle > 450 && (now - texAt).TotalMilliseconds > 300) && idle < 4500) return;      // die App braucht nach dem Wechsel noch einen Moment zum Neuzeichnen
+            covered = false; Tools.Log("neue Groesse da nach " + (int)idle + " ms" + (fits ? "" : " (Wartezeit abgelaufen)"));
+        }
+        alpha = Math.Min(1, alpha + dt / 200); SetLayeredWindowAttributes(stream, 0, (byte)Math.Round(255 * alpha), 2);
+        if (alpha >= 1) { fade.Stop(); veil.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
+    }
+    // Wie gross Android eine App zeichnet, gemessen an den Raendern, die es selbst setzt. Je App: { Seitenverhaeltnis, hoechste Breite, hoechste Hoehe }
+    // Seitenverhaeltnis >0: Breite <= Hoehe * Wert (App nur im Hochformat), <0: Hoehe <= Breite / -Wert; Breite/Hoehe > 0: feste Groesse (App laesst sich nicht skalieren)
+    static Dictionary<string, double[]> fits; static readonly string FitFile = Path.Combine(Tools.Data, "groesse.txt");
+    static double[] FitOf(string p)
+    {
+        if (fits == null)
+        {
+            fits = new Dictionary<string, double[]>();
+            try
+            {
+                if (File.Exists(FitFile)) foreach (string l in File.ReadAllLines(FitFile))
+                    {
+                        string[] x = l.Split('\t'); if (x.Length != 4) continue; var v = new double[3]; bool ok = true;
+                        for (int i = 0; i < 3; i++) ok &= double.TryParse(x[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]);
+                        if (ok && v[0] != 0) fits[x[0]] = v;
+                    }
+            }
+            catch { }
+        }
+        double[] r; return fits.TryGetValue(p, out r) ? r : null;
+    }
+    // bw x bh: Flaeche der App, dw x dh: Bildschirm, alles in Pixeln des virtuellen Bildschirms
+    void Learn(string p, int bw, int bh, int dw, int dh)
+    {
+        bool narrow = bw < dw - 6, low = bh < dh - 6; if (!narrow && !low) return;      // duenne Raender beim Verkleinern zaehlen nicht
+        double[] v = narrow && low ? new double[] { (double)bw / bh, Math.Round(bw / Zoom()), Math.Round(bh / Zoom()) } : narrow ? new double[] { (double)bw / bh, 0, 0 } : new double[] { -(double)bw / bh, 0, 0 };
+        double[] old = FitOf(p);
+        if (old != null && old[1] > 0 && v[1] == 0) return;     // feste Groesse bleibt fest
+        if (old != null && Math.Sign(old[0]) == Math.Sign(v[0]) && Math.Abs(old[0] - v[0]) < .015 && Math.Abs(old[1] - v[1]) < 4 && Math.Abs(old[2] - v[2]) < 4) return;
+        fits[p] = v; Tools.Log("Groesse " + p + ": " + v[0].ToString("0.000", CultureInfo.InvariantCulture) + (v[1] > 0 ? ", hoechstens " + v[1] + "x" + v[2] : ""));
+        try { File.WriteAllLines(FitFile, fits.Select(x => x.Key + "\t" + string.Join("\t", x.Value.Select(d => d.ToString("0.####", CultureInfo.InvariantCulture)).ToArray())).ToArray()); } catch { }
+        if (p == app.Package) Fit();
+    }
+    // groesste erlaubte Bildflaeche in einem Rahmen von cw x ch (Pixel)
+    // feste Groessen sind fuer 100 % gespeichert: auf die Windows-Skalierung dieses Fensters umrechnen
+    double Zoom() { uint d = frame == IntPtr.Zero ? 0 : GetDpiForWindow(frame); return d == 0 ? 1 : d / 96.0; }
+    double[] Sizes() { double[] v = FitOf(app.Package); if (v == null) return null; double z = Zoom(); return new double[] { v[0], Math.Round(v[1] * z), Math.Round(v[2] * z) }; }
+    static void Limit(double[] v, ref int cw, ref int ch, bool exact)
+    {
+        if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); }
+        double q = v[0];
+        if (q > 0) { if (cw > ch * q) cw = (int)(ch * q); else if (exact && ch > cw / q) ch = (int)(cw / q); }
+        else { if (ch > cw / -q) ch = (int)(cw / -q); else if (exact && cw > ch * -q) cw = (int)(ch * -q); }
+    }
+    // Maximiert: so gross wie moeglich ohne schwarze Raender, mittig im Arbeitsbereich (Fensterkoordinaten samt unsichtbarem Rand)
+    bool MaxRect(out Win.RECT res)
+    {
+        res = new Win.RECT(); double[] v = Sizes(); if (v == null || frame == IntPtr.Zero) return false;
+        Win.RECT mon, work; Win.MonitorOf(frame, out mon, out work); int ins = Inset(), bar = Px(Bar), ww = work.R - work.L, wh = work.B - work.T, cw = ww, ch = wh - bar;
+        Limit(v, ref cw, ref ch, v[1] > 0);
+        res.L = work.L + (ww - cw) / 2 - ins; res.R = res.L + cw + 2 * ins; res.T = work.T + (wh - ch - bar) / 2 - ins; res.B = res.T + ch + bar + 2 * ins;
+        return true;
+    }
+    void Fit()
+    {
+        double[] v = Sizes(); if (v == null || frame == IntPtr.Zero || !IsLoaded || WindowState == WindowState.Minimized) return;
+        Win.RECT wr; Win.GetWindowRect(frame, out wr);
+        if (WindowState == WindowState.Maximized) { Win.RECT m; if (MaxRect(out m) && (m.L != wr.L || m.R != wr.R || m.T != wr.T || m.B != wr.B)) Win.SetWindowPos(frame, IntPtr.Zero, m.L, m.T, m.R - m.L, m.B - m.T, 0x4 | 0x10); return; }
+        if (IsWindowArranged(frame)) return;
+        Int32Rect a = Area(); int cw = a.Width, ch = a.Height; Limit(v, ref cw, ref ch, v[1] > 0);
+        if (Math.Abs(cw - a.Width) <= 2 && Math.Abs(ch - a.Height) <= 2) return;
+        int w = wr.R - wr.L - (a.Width - cw), h = wr.B - wr.T - (a.Height - ch);
+        Win.SetWindowPos(frame, IntPtr.Zero, wr.L + (wr.R - wr.L - w) / 2, wr.T + (wr.B - wr.T - h) / 2, w, h, 0x4 | 0x10); Tools.Log("Fenster angepasst: " + cw + "x" + ch);
+    }
+    // ---- Verbindung zum Handy. Ohne Handy zeigt das Fenster einen Hinweis und wartet, bis der Hub es wieder verbindet.
+    public event Action Retry, Dropped; public bool Checking; public static int Starting;
+    readonly Image cardIcon = new Image { Width = 64, Height = 64, Visibility = Visibility.Collapsed }; readonly Button cardBtn; readonly TextBlock cardAct;
+    bool rendered, started, wasLive; volatile bool closed; volatile int gen; int quick, misses; string net = "";
+    bool Offline { get { return net != ""; } }
+    public bool Waiting { get { return !started && !closed; } }
+    public bool Auto { get { return quick < 3; } }      // bricht es dreimal gleich nach dem Start ab, erst wieder auf Knopfdruck
+    public void Wait(string state)
+    {
+        if (closed || started) return; if (state == "offline" && wasLive) state = "lost"; if (net == state) return;
+        net = state; SetCard(state); card.Visibility = Visibility.Visible; Tools.Log("Hinweis im Fenster: " + state);
+    }
+    public void Attach(Device d)
+    {
+        if (closed || started) return; device = d; net = ""; card.Visibility = Visibility.Collapsed; backBtn.IsEnabled = true; backBtn.Opacity = 1;
+        display = -1; limit = 3840; link = null; sentW = sentH = texW = texH = veilW = veilH = shapeW = shapeH = misses = 0; judged = seen = everFree = told = false; restricted = true; why = ""; first = app.Package; since.Reset();
+        if (rendered) Start();
+    }
+    // Verbindung weg: das Fenster bleibt, das letzte Bild nicht (es koennte Privates zeigen)
+    void Lose()
+    {
+        if (closed || !started) return; quick = wasLive && since.ElapsedMilliseconds > 10000 ? 0 : quick + 1;
+        gen++; started = live = false; poll.Stop(); focus.Stop(); resize.Stop(); fade.Stop(); covered = false; alpha = 1; veil.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); title.Opacity = 1; display = -1; stream = IntPtr.Zero;
+        Process ev = events, p = proc; events = null; proc = null; foreach (Process q in new[] { ev, p }) if (q != null) try { q.Kill(); } catch { }
+        Tools.Log("Verbindung unterbrochen"); Wait(Auto ? "lost" : "failed"); if (Dropped != null) Dropped();
+    }
+
+    // Hinweisseite: geschuetzter Inhalt oder Sperre (App-Sperre per Fingerabdruck/Gesicht/PIN oder gesperrtes Handy)
+    void SetCard(string w)
+    {
+        if (w == "") return; bool lk = w != "secure", off = w == "connecting" || w == "offline" || w == "lost" || w == "failed" || w == "nophone";
+        cardIcon.Visibility = off ? Visibility.Visible : Visibility.Collapsed; cardGlyph.Visibility = off ? Visibility.Collapsed : Visibility.Visible; backBtn.IsEnabled = !off; backBtn.Opacity = off ? .4 : 1;
+        cardBtn.Visibility = w == "connecting" || w == "nophone" ? Visibility.Hidden : Visibility.Visible;       // Platz freihalten, damit nichts springt
+        cardAct.Text = off ? Lang.T("Erneut versuchen", "Try again") : Lang.T("Zurück", "Go back"); System.Windows.Automation.AutomationProperties.SetName(cardBtn, off ? cardAct.Text : Lang.T("Zurück zur App", "Go back to the app"));
+        if (off)
+        {
+            cardHead.Text = w == "connecting" ? Lang.T("Verbinde mit dem Handy …", "Connecting to your phone …") : w == "nophone" ? Lang.T("Kein Handy eingerichtet", "No phone set up") : w == "offline" ? Lang.T("Handy nicht verbunden", "Phone not connected") : Lang.T("Verbindung unterbrochen", "Connection lost");
+            cardText.Text = w == "connecting" ? Lang.T(app.Name + " öffnet sich gleich.", app.Name + " opens in a moment.")
+                : w == "nophone" ? Lang.T("Verbinde dein Handy zuerst in „Screen Mirror for Android“.", "Connect your phone in Screen Mirror for Android first.")
+                : w == "failed" ? Lang.T("Die Verbindung zum Handy bricht immer wieder ab.", "The connection to your phone keeps dropping.")
+                : w == "lost" ? Lang.T(app.Name + " öffnet sich wieder, sobald dein Handy im selben WLAN erreichbar ist.", app.Name + " opens again as soon as your phone is reachable on the same Wi-Fi.")
+                : Lang.T(app.Name + " öffnet sich, sobald dein Handy im selben WLAN erreichbar ist.", app.Name + " opens as soon as your phone is reachable on the same Wi-Fi.");
+            return;
+        }
+        cardGlyph.Text = lk ? "\uE72E" : "\uEA18";
+        cardHead.Text = lk ? Lang.T("Am Handy entsperren", "Unlock on your phone") : Lang.T("Inhalt kann nicht übertragen werden", "Can't show this content");
+        cardText.Text = w == "phone" ? Lang.T("Dein Handy ist gesperrt. Entsperre es, dann erscheint die App hier.", "Your phone is locked. Unlock it and the app appears here.")
+            : lk ? Lang.T(app.Name + " ist gesperrt. Bestätige auf dem Handy, dass du es bist. Danach erscheint die App hier.", app.Name + " is locked. Confirm it's you on your phone, then the app appears here.")
+            : Lang.T("Dieser Inhalt ist geschützt und nur auf dem Handy sichtbar.", "This content is protected and only visible on your phone.");
+    }
+    // App-Fenster gilt als aktiv, solange Rahmen oder Bild vorne ist
+    bool lit;
+    void Light() { IntPtr f = GetForegroundWindow(); bool on = f == frame || f == stream && live; if (on == lit) return; lit = on; Win.SendMessage(frame, 0x86, new IntPtr(on ? 1 : 0), IntPtr.Zero); title.Opacity = on ? 1 : .6; }
+    // Ist der Rahmen vorne (Klick auf die Titelleiste, Alt+Tab), bekommt das Bild die Tastatur
+    void GiveFocus()
+    {
+        if (live && !restricted && WindowState != WindowState.Minimized && (GetAsyncKeyState(1) & 0x8000) == 0 && (GetAsyncKeyState(0x12) & 0x8000) == 0 && GetForegroundWindow() == frame) Win.SetForegroundWindow(stream);
+    }
+
+    void Start()
+    {
+        started = true; int g = gen; Device dv = device; Interlocked.Increment(ref Starting);
+        Int32Rect r = Area(); double s = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; var sw = Stopwatch.StartNew(); AppInfo first = app; string page = Look.Page.ToString().Substring(3);
+        var picture = new ManualResetEvent(false);
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+          try
+          {
+            Fresh(dv, new[] { first.Package }, 1);      // laeuft die App im Hintergrund noch mit der Handy-Dichte: neu starten
+            int k = dens = Density(dv), nw, nh; Scale(r.Width, r.Height, s, k, limit, out nw, out nh); sentW = nw; sentH = nh; zoomNow = s; var lk = link = new SizeLink(ToPhone);
+            string args = string.Format(CultureInfo.InvariantCulture, "-s {0} --new-display={1}x{2}/{3} --flex-display --render-fit=stretched --tunnel-host=127.0.0.1 --tunnel-port={7} --port={8} --no-vd-system-decorations --keep-active --no-audio --keyboard=sdk --display-ime-policy=hide " +
+                "--mouse-bind=++b-:++++ --background-color={4} --start-app={5} --window-title=\"{6}\" --window-borderless --window-x=-20000 --window-y=0",
+                dv.Target, nw, nh, k, page, first.Package, first.Name.Replace("\"", ""), lk.Port, lk.AdbPort);
+            lock (StartLock)        // scrcpy legt seine Serverdatei immer unter demselben Namen ab: nacheinander starten
+            {
+                var psi = Tools.Psi("scrcpy.exe", args); psi.EnvironmentVariables["SDL_WINDOW_ACTIVATE_WHEN_SHOWN"] = "0";      // nicht selbst nach vorn draengen, die Tastatur gibt GiveFocus weiter
+                var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+                DataReceivedEventHandler line = delegate (object o, DataReceivedEventArgs e)
+                {
+                    if (e.Data == null) return; Tools.Log(e.Data);
+                    Match m = Regex.Match(e.Data, @"New display: .*\(id=(\d+)\)"); if (m.Success) display = int.Parse(m.Groups[1].Value);
+                    if (e.Data.Contains("Device disconnected")) { Dispatcher.BeginInvoke((Action)delegate { if (g == gen) Lose(); }); return; }
+                    if (g != gen) return; Match lm = Regex.Match(e.Data, @"Retrying with -m(\d+)"); if (lm.Success) Limited(int.Parse(lm.Groups[1].Value));
+                    if (e.Data.Contains("Texture")) { Match tx = Regex.Match(e.Data, @": (\d+)x(\d+)"); if (tx.Success) { texW = int.Parse(tx.Groups[1].Value); texH = int.Parse(tx.Groups[2].Value); texAt = DateTime.UtcNow; } picture.Set(); if (live) Dispatcher.BeginInvoke((Action)Stay); }
+                };
+                p.OutputDataReceived += line; p.ErrorDataReceived += line;
+                p.Exited += delegate
+                {
+                    lk.Close(); picture.Set(); int code = -1; try { code = p.ExitCode; } catch { } Tools.Log("scrcpy beendet" + (code == 0 ? "" : " (" + code + ")")); if (closed || g != gen) return;
+                    bool gone = code == 2 || code != 0 && !dv.Alive(); Dispatcher.BeginInvoke((Action)delegate { if (g != gen || closed) return; if (gone) { Lose(); return; } live = false; Close(); });
+                };
+                if (closed || g != gen) return; p.Start(); proc = p; p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                IntPtr h = IntPtr.Zero; bool woke = false;
+                while (sw.ElapsedMilliseconds < 20000 && !p.HasExited)
+                {
+                    if (!woke && display > 0 && sw.ElapsedMilliseconds > 1500 && !picture.WaitOne(0))
+                    {   // schlaeft der Handy-Bildschirm, kommt kein Bild: wecken statt zu warten
+                        woke = true; int dd = display; ThreadPool.QueueUserWorkItem(delegate { Tools.Adb("-s " + device.Target + " shell input -d " + dd + " keyevent 224", 4000); Tools.Log("Bildschirm beim Start geweckt"); });
+                    }
+                    if (h == IntPtr.Zero)
+                    {
+                        h = Win.FindWindowOfProcess(p.Id, "SDL_app");
+                        if (h != IntPtr.Zero)
+                        {   // gehoert ab jetzt zum Rahmen: kein eigener Taskleisten-Eintrag, immer direkt darueber, wird mit ihm minimiert
+                            Win.SetWindowLong(h, -20, (Win.GetWindowLong(h, -20) | 0x80) & ~0x40000); SetWindowLongPtr(h, -8, frame);
+                        }
+                    }
+                    else if (picture.WaitOne(0)) break;
+                    Thread.Sleep(10);
+                }
+                if (h == IntPtr.Zero && !p.HasExited) try { p.Kill(); } catch { }
+                if (p.HasExited || h == IntPtr.Zero) return;
+                Dispatcher.BeginInvoke((Action)delegate
+                {
+                    if (!IsLoaded || g != gen) { try { p.Kill(); } catch { } return; }
+                    stream = h; live = wasLive = true; Win.SetWindowLong(h, -20, Win.GetWindowLong(h, -20) | 0x80000); SetLayeredWindowAttributes(h, 0, 255, 2);      // WS_EX_LAYERED: laesst sich ein- und ausblenden
+                    Place();
+                    try { var bar = (ITaskbarList)new TaskbarList(); bar.HrInit(); bar.DeleteTab(h); } catch (Exception ex) { Tools.Log("Taskleiste: " + ex.Message); }      // nur der Rahmen bekommt einen Eintrag
+                    since.Start(); poll.Start(); focus.Start(); Watch(); Poll(); Tools.Log("Fenster da nach " + sw.ElapsedMilliseconds + " ms, Bildschirm " + display);
+                    if (app != first) Launch(app);
+                });
+            }
+          }
+          catch (Exception ex) { Tools.Log("Start: " + ex.Message); }
+          finally { Interlocked.Decrement(ref Starting); }
+        });
+    }
+
+    // Andere App im selben Fenster (so macht es das Googlebook): startet auf demselben virtuellen Bildschirm
+    public void Switch(AppInfo a)
+    {
+        bool same = a.Package == app.Package; if (!same) Show(a);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate();
+        if (live && !same) Launch(a);
+    }
+    static string TaskQuery(int d) { return "dumpsys activity activities | sed -n '/^Display #" + d + " /,/^Display #/p' | grep -E '^Display #|^  . Task|topResumedActivity=|^ +bounds=Rect|areBoundsLetterboxed='"; }
+    static string[] TaskIds(string r) { return Regex.Matches(r, @"Task\{\S+ #(\d+) ").Cast<Match>().Select(m => m.Groups[1].Value).ToArray(); }
+    void Launch(AppInfo a)
+    {
+        seen = false; int d = display; Interlocked.Increment(ref busy);
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            Fresh(device, new[] { a.Package }, 1);
+            var sw = Stopwatch.StartNew(); string[] old = TaskIds(Tools.Adb("-s " + device.Target + " shell \"" + TaskQuery(d) + "\"", 4000));
+            string r = Tools.Adb("-s " + device.Target + " shell \"am start --display " + d + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p " + a.Package + " 2>&1\"", 6000);
+            Tools.Log("Wechsel zu " + a.Package + " nach " + sw.ElapsedMilliseconds + " ms" + (r.Contains("Error") ? ": " + r.Trim() : ""));
+            Thread.Sleep(500);      // erst wenn die neue App vorne ist, die vorige schliessen
+            if (old.Length > 0 && !r.Contains("Error")) Tools.Adb("-s " + device.Target + " shell \"" + string.Join("; ", old.Select(t => "am stack remove " + t)) + "\"", 5000);
+            Interlocked.Decrement(ref busy);
+            string[] gone; lock (ran) gone = ran.Where(p => p != a.Package).ToArray(); Fresh(device, gone, 3);      // die vorige App lief mit der PC-Dichte
+        });
+    }
+    void GoBack()
+    {
+        int d = display; if (d < 1) return;
+        bool locked = restricted; string[] t = tasksNow;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            Tools.Adb("-s " + device.Target + " shell input -d " + d + " keyevent 4", 4000); Dispatcher.BeginInvoke((Action)Poll); if (!locked || t.Length == 0) return;
+            for (int i = 0; i < 15 && restricted && live; i++) Thread.Sleep(100);      // die PIN-Abfrage von Android ignoriert "Zurueck": dann die geschuetzte Seite schliessen
+            if (restricted && live) { Tools.Adb("-s " + device.Target + " shell am stack remove " + t[0], 4000); Tools.Log("geschuetzte Seite geschlossen"); Dispatcher.BeginInvoke((Action)Poll); }
+        });
+    }
+
+    // Android meldet selbst, wenn eine App endet oder wechselt: dann sofort nachsehen statt auf die naechste Abfrage zu warten.
+    // Die Meldungen werden nur als Anstoss benutzt, nicht gespeichert.
+    void Watch()
+    {
+        try
+        {
+            var p = events = new Process { StartInfo = Tools.Psi("adb.exe", "-s " + device.Target + " logcat -b events -v raw -T 1 wm_finish_activity:I wm_destroy_activity:I wm_task_removed:I wm_task_to_front:I wm_set_resumed_activity:I input_focus:I *:S") };
+            p.OutputDataReceived += delegate (object o, DataReceivedEventArgs e) { if (e.Data == null || !live) return; if (Regex.IsMatch(e.Data, @"^\W*(Focus|Requesting|ViewRootImpl)")) { if (e.Data.Contains("Focusing display 0")) PhoneKeys.Back(device); return; } Dispatcher.BeginInvoke((Action)Poll); ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(450); if (live) Dispatcher.BeginInvoke((Action)Poll); }); };      // Sperr-Abfragen erscheinen kurz nach dem Wechsel p.ErrorDataReceived += delegate { };
+            p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
+        }
+        catch (Exception ex) { Tools.Log("Meldungen: " + ex.Message); }
+    }
+    // Was zeigt der virtuelle Bildschirm? App gewechselt -> Titel anpassen; geschuetzt -> Hinweis; leer (App am Handy geoeffnet oder beendet) -> Fenster zu
+    void Poll()
+    {
+        if (!live || display < 1) return;
+        if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) { again = true; return; }
+        again = false; int d = display, mine = gen; Device dv = device;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
+            {
+                // scheint der Bildschirm leer, prueft das Handy nach 0,12 s noch einmal: manche Apps wechseln beim Start die Seite
+                string r = Tools.Adb("-s " + device.Target + " shell \"" + TaskQuery(d) + " | grep -q ' visible=true' || sleep 0.12; " + TaskQuery(d) + "; echo @@W; " +
+                    "dumpsys window windows | grep -E '^  Window #|mDisplayId=|^ +fl='; echo @@P; dumpsys power | grep -E 'powerGroupId: [0-9]+|current wakefulness: '; echo @@T; dumpsys trust | grep -m1 -o 'deviceLocked=[01]'; echo @@E\"", 4000);
+                if (mine != gen) return;
+                if (!r.Contains("@@E"))
+                {   // faellt das WLAN lautlos aus, merkt scrcpy es erst spaet: hier zaehlt die ausbleibende Antwort
+                    if (++misses >= 2 && live) { if (dv.Alive()) misses = 0; else Dispatcher.BeginInvoke((Action)delegate { if (mine == gen) Lose(); }); }
+                    return;
+                }
+                misses = 0;
+                string[] part = r.Split(new[] { "@@W", "@@P", "@@T" }, StringSplitOptions.None); if (part.Length < 4) return;
+                string[] tasks = TaskIds(part[0]); bool shown = Regex.IsMatch(part[0], @"Task\{[^\n]* visible=true");      // beendete Apps haengen noch kurz unsichtbar in der Liste
+                Match top = Regex.Match(part[0], @"topResumedActivity=ActivityRecord\{\S+ u\d+ ([\w.]+)/([\w.$]+)");
+                // Raender, die Android selbst zeichnet (App nur im Hoch- oder Querformat): daraus das Seitenverhaeltnis
+                Match lb = Regex.Match(part[0], @"areBoundsLetterboxed=(\w+)"), bd = Regex.Match(part[0], @"(?m)^\s+bounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)"); int bw = 0, bh = 0;
+                if (lb.Success && lb.Groups[1].Value == "true" && bd.Success)
+                {
+                    int L = int.Parse(bd.Groups[1].Value), T = int.Parse(bd.Groups[2].Value), R = int.Parse(bd.Groups[3].Value), B = int.Parse(bd.Groups[4].Value);
+                    if (R > L && B > T) { bw = R - L; bh = B - T; }
+                }
+                // Sperre: Abfrage von Android (Fingerabdruck, Gesicht, PIN), eine Sperrseite der App oder das ganze Handy gesperrt
+                bool prompt = Regex.IsMatch(part[1], @"Window\{\S+ u\d+ BiometricPrompt\}"), phoneLocked = part[3].Contains("deviceLocked=1");
+                bool gate = top.Success && Regex.IsMatch(top.Groups[2].Value, @"(?i)(gatekeeper|applock|lockscreen|unlock|passcode|pincode|biometric)[\w$]*$");
+                bool secure = false;
+                foreach (Match w in Regex.Matches(part[1], @"Window #\d+ Window\{([^}]*)\}:\s+mDisplayId=(\d+)[^\n]*\n\s+fl=([^\n]*)"))
+                    if (w.Groups[2].Value == d.ToString() && !w.Groups[1].Value.Contains("Splash Screen")) { secure = Regex.IsMatch(w.Groups[3].Value, @"\bSECURE\b"); break; }
+                foreach (Match g in Regex.Matches(part[2], @"powerGroupId: (\d+)\s+current wakefulness: (\d+)"))
+                    if (g.Groups[1].Value != "0" && g.Groups[2].Value != "1") { Tools.Adb("-s " + device.Target + " shell input -d " + d + " keyevent 224", 4000); Tools.Log("Bildschirm geweckt"); Thread.Sleep(600); return; }      // im Schlaf gilt jede App als unsichtbar: erst nach dem Wecken neu beurteilen
+                Dispatcher.BeginInvoke((Action)delegate
+                {
+                    if (!live || mine != gen) return; tasksNow = tasks;
+                    if (shown) seen = true;
+                    else if (seen) { Tools.Log("Bildschirm leer (App beendet oder am Handy geoeffnet): Fenster zu"); Close(); return; }
+                    AppInfo t = top.Success ? lookup(top.Groups[1].Value) : null; if (t != null && t.Package != app.Package) Show(t);
+                    if (shown && !secure) everFree = true;
+                    if (secure && !everFree && !told && app.Package == first) { told = true; if (ProtectedAtStart != null) ProtectedAtStart(app.Package); }      // schon die erste Seite ist geschuetzt: kuenftig kein Eintrag
+                    if (bw > 0 && top.Success && !restricted && WindowState != WindowState.Minimized) { Int32Rect ar = Area(); int aw, ah; Wanted(out aw, out ah); if (aw == sentW && ah == sentH && (DateTime.UtcNow - sized).TotalSeconds > 1.5) Learn(top.Groups[1].Value, (int)Math.Round((double)bw * ar.Width / sentW), (int)Math.Round((double)bh * ar.Height / sentH), ar.Width, ar.Height); }
+                    if (!judged && !shown && since.ElapsedMilliseconds < 4000) return;      // Bild erst zeigen, wenn klar ist, was die App zeigt
+                    string w = prompt || gate ? "app" : phoneLocked ? "phone" : secure ? "secure" : ""; bool hide = w != "";
+                    if (judged && hide == restricted && w == why) return;
+                    judged = true; why = w; restricted = hide; SetCard(w); card.Visibility = hide ? Visibility.Visible : Visibility.Collapsed;
+                    Tools.Log(w == "app" ? "App gesperrt: verdeckt" : w == "phone" ? "Handy gesperrt: verdeckt" : hide ? "geschuetzter Inhalt" : "Inhalt frei");
+                    Win.ShowWindow(stream, hide ? 0 : 8); Place();
+                });
+            }
+            catch (Exception ex) { Tools.Log("Abfrage: " + ex.Message); }
+            finally { Interlocked.Decrement(ref busy); if (again && live) Dispatcher.BeginInvoke((Action)Poll); }
+        });
+    }
+}
+
+// ---------------------------------------------------------------- Kleine Meldung ueber dem Infobereich (Fluent: Acryl, Ecken 8 px)
+sealed class Toast : Window
+{
+    readonly TextBlock head, body, actText; readonly Image pic = new Image { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 12, 0) };
+    readonly Button act; readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) }; Action onAct;
+    public Toast()
+    {
+        WindowStyle = WindowStyle.SingleBorderWindow; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true; ShowActivated = false; UseLayoutRounding = true;
+        SizeToContent = SizeToContent.Height; Width = 364; FontFamily = Look.Font; Foreground = Look.Text; Background = Brushes.Transparent; Title = Lang.T("Handy-Apps", "Phone apps");
+        SourceInitialized += delegate
+        {
+            IntPtr h = new WindowInteropHelper(this).Handle; Win.SetWindowLong(h, -16, Win.GetWindowLong(h, -16) & ~0x80000); Win.SetWindowLong(h, -20, Win.GetWindowLong(h, -20) | 0x80);      // ohne Knoepfe, nicht in Alt+Tab
+            HwndSource.FromHwnd(h).AddHook(delegate (IntPtr w, int m, IntPtr wp, IntPtr lp, ref bool done) { if (m == 0x83 && wp != IntPtr.Zero) done = true; else if (m == 0x84) { done = true; return new IntPtr(1); } return IntPtr.Zero; });
+            Look.Backdrop(this, 1, new Look.Margins { T = 1 }); Look.Acrylic(h); Win.SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37);
+        };
+        head = Look.Label("", 14, 20, Look.Font, FontWeights.SemiBold, Look.Text); body = Look.Label("", 14, 20, Look.Font, FontWeights.Normal, Look.Soft);
+        head.TextWrapping = body.TextWrapping = TextWrapping.Wrap; body.Margin = new Thickness(0, 2, 0, 0);
+        actText = Look.Label("", 14, 20, Look.Font, FontWeights.Normal, Look.OnAccent);
+        act = Look.Flat(actText, "", Look.Accent, Look.Accent, 4); act.Height = 32; act.Padding = new Thickness(12, 0, 12, 0); act.HorizontalAlignment = HorizontalAlignment.Left; act.Margin = new Thickness(0, 12, 0, 0);
+        act.Click += delegate { Action a = onAct; Quiet(); if (a != null) a(); };
+        var close = Look.Flat(Look.Glyph("\uE8BB", 10, Look.Soft), Lang.T("Schließen", "Close"), Look.Clear, Look.Hover, 4); close.Width = 32; close.Height = 32; close.VerticalAlignment = VerticalAlignment.Top; close.Click += delegate { Quiet(); };
+        var text = new StackPanel(); text.Children.Add(head); text.Children.Add(body); text.Children.Add(act);
+        var row = new DockPanel { Margin = new Thickness(16, 14, 8, 16) }; DockPanel.SetDock(pic, Dock.Left); DockPanel.SetDock(close, Dock.Right); row.Children.Add(pic); row.Children.Add(close); row.Children.Add(text);
+        RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
+        Content = row;
+        timer.Tick += delegate { Quiet(); }; MouseEnter += delegate { timer.Stop(); }; MouseLeave += delegate { if (IsVisible) { timer.Stop(); timer.Start(); } };
+        SizeChanged += delegate { Rect wa = SystemParameters.WorkArea; Left = wa.Right - ActualWidth - 12; Top = wa.Bottom - ActualHeight - 12; };
+    }
+    // stay = bleibt stehen, bis Quiet() kommt (z. B. waehrend des Verbindens)
+    public void Tell(string title, string text, ImageSource image, string button, Action action, bool stay)
+    {
+        head.Text = title; body.Text = text; body.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        pic.Source = image; pic.Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
+        onAct = action; actText.Text = button ?? ""; act.Visibility = action == null ? Visibility.Collapsed : Visibility.Visible; System.Windows.Automation.AutomationProperties.SetName(act, button ?? "");
+        timer.Stop(); if (!stay) timer.Start();
+        if (!IsVisible) Show(); Rect wa = SystemParameters.WorkArea; UpdateLayout(); Left = wa.Right - ActualWidth - 12; Top = wa.Bottom - ActualHeight - 12;
+        Tools.Log("Meldung: " + title);
+    }
+    public void Quiet() { timer.Stop(); onAct = null; if (IsVisible) Hide(); }
+}
+
+// ---------------------------------------------------------------- Verbindung zum Handy, App-Liste, Pruefung und offene Fenster (ohne eigenes Fenster)
+sealed class Hub
+{
+    readonly Dispatcher ui = Dispatcher.CurrentDispatcher; readonly List<CastWindow> casts = new List<CastWindow>();
+    List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, loud, checking; Process audio; volatile int open;
+    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; DateTime tried, looked = DateTime.UtcNow, listed;
+    public bool Sound; public Toast Note; public Action Changed; public bool Connected { get { return device != null; } }
+    static string CacheFile { get { return Path.Combine(Tools.Data, "apps.txt"); } }
+
+    public Hub()
+    {
+        try
+        {
+            if (File.Exists(CacheFile)) apps = File.ReadAllLines(CacheFile).Select(l => l.Split('\t')).Where(p => p.Length >= 3)
+                .Select(p => new AppInfo { System = p[0] == "1", Name = p[1], Package = p[2], Category = p.Length > 3 ? int.Parse(p[3]) : -1, Version = p.Length > 4 ? p[4] : "" }).ToList();
+        }
+        catch { }
+        CastWindow.ProtectedAtStart += delegate (string p) { ui.BeginInvoke((Action)delegate { AppInfo a = apps.FirstOrDefault(x => x.Package == p); if (a != null && a.Version != "") { Check.Mark(a, Check.Secure); SyncStart(); } }); };
+        beat.Tick += delegate { Beat(); }; beat.Start(); Connect(false);
+        // PC wacht auf oder das Netz wechselt: gleich nachsehen
+        Action soon = delegate { ui.BeginInvoke((Action)delegate { tried = looked = DateTime.MinValue; }); };
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { soon(); };
+        Microsoft.Win32.SystemEvents.PowerModeChanged += delegate (object o, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) soon(); };
+    }
+    // Wartet ein Fenster auf das Handy, wird alle 5 s gesucht, sonst einmal pro Minute
+    void Beat()
+    {
+        if (connecting) return; DateTime now = DateTime.UtcNow;
+        if (device == null) { if (casts.Any(w => w.Waiting && w.Auto) || (now - tried).TotalSeconds > 60) Connect(false); return; }
+        foreach (CastWindow w in casts.Where(c => c.Waiting && c.Auto && !c.Checking).ToArray()) w.Attach(device);
+        if (casts.Count == 0 && (now - looked).TotalSeconds > 60) CheckDevice();
+    }
+    public string State { get { return device != null ? device.Model + Lang.T(" verbunden", " connected") : connecting && loud ? Lang.T("Verbinde mit dem Handy …", "Connecting to your phone …") : Lang.T("Handy nicht verbunden", "Phone not connected"); } }
+    void Tell() { if (Changed != null) Changed(); }
+
+    public void Connect(bool tell)
+    {
+        if (tell) loud = true; if (connecting) { Tell(); return; } connecting = true; tried = DateTime.UtcNow; Tell();
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            Device d = null;
+            try { lock (CastWindow.StartLock) d = Device.Find(); } catch (Exception ex) { Tools.Log("Verbinden: " + ex.Message); }
+            bool known = d != null || Device.Known(), list = false;
+            ui.Invoke((Action)delegate
+            {
+                device = d; looked = DateTime.UtcNow; tell |= loud; loud = false;
+                if (d == null)
+                {
+                    connecting = false; Tell(); foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Wait(known ? "offline" : "nophone");
+                    if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, false);
+                    return;
+                }
+                foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
+                list = tell || (DateTime.UtcNow - listed).TotalMinutes > 10; UpdateAudio(); Tell();
+                if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Deine Handy-Apps findest du im Startmenü.", "You'll find your phone apps in the Start menu."), Icons.Phone(), null, null, false);
+                if (!list) { connecting = false; StartCheck(); }
+            });
+            if (!list) return;
+            for (int i = 0; i < 150 && Thread.VolatileRead(ref CastWindow.Starting) > 0; i++) Thread.Sleep(100);      // wartende Fenster haben Vorrang vor der App-Liste
+            try
+            {
+                List<AppInfo> l; lock (CastWindow.StartLock) l = d.ListApps();
+                // fester Filter, Teil 1: nur was das Handy selbst in seinem App-Menue fuehrt
+                Dictionary<string, int> launchable = d.Launchable(); Dictionary<string, string> versions = d.Versions();
+                if (l.Count > 0 && launchable.Count > 0)
+                {
+                    l = l.Where(a => launchable.ContainsKey(a.Package)).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                    foreach (AppInfo a in l) { a.Category = launchable[a.Package]; string v; a.Version = versions.TryGetValue(a.Package, out v) ? v : ""; }
+                    File.WriteAllLines(CacheFile, l.Select(a => (a.System ? "1" : "0") + "\t" + a.Name + "\t" + a.Package + "\t" + a.Category + "\t" + a.Version).ToArray());
+                    ui.BeginInvoke((Action)delegate
+                    {
+                        apps = l; listed = DateTime.UtcNow;
+                        foreach (CastWindow w in casts.ToArray()) if (!l.Any(a => a.Package == w.Package)) { w.Close(); Missing(); }
+                    });
+                    Icons.Fetch(d, l);
+                }
+            }
+            catch (Exception ex) { Tools.Log("Liste: " + ex.Message); }
+            ui.BeginInvoke((Action)delegate { connecting = false; Tell(); Tools.Log("bereit"); SyncStart(); StartCheck(); });
+        });
+    }
+
+    // Startmenue: nur gepruefte, brauchbare Apps. Noch ungepruefte behalten einen schon vorhandenen Eintrag bis zum Ergebnis.
+    public void SyncStart()
+    {
+        if (device == null && apps.Count == 0) return;
+        Entries.Sync(apps.Where(a => { string r = Check.ResultOf(a); return r == Check.Ok || r == null && Entries.Has(a); }).ToList(), ui);
+    }
+    void StartCheck()
+    {
+        if (checking || device == null || open > 0) return; checking = true; Device d = device; var list = apps.ToList(); int round = 0;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            bool any = false;
+            try { any = Check.Run(d, list, delegate { if (++round % 10 == 0) ui.BeginInvoke((Action)SyncStart); return open > 0; }); }      // zwischendurch eintragen, was schon fertig ist
+            catch (Exception ex) { Tools.Log("Pruefung: " + ex.Message); }
+            ui.BeginInvoke((Action)delegate { checking = false; if (any) SyncStart(); });
+        });
+    }
+
+    // Start ueber Startmenue oder Taskleiste: jede App bekommt ihr eigenes Fenster, wie ein Windows-Programm.
+    // Das Fenster kommt sofort; ist das Handy nicht da, steht darin, was los ist.
+    void Missing() { Note.Tell(Lang.T("App nicht gefunden", "App not found"), Lang.T("Diese App gibt es auf dem Handy nicht mehr.", "This app is no longer on your phone."), Icons.Phone(), null, null, false); }
+    public void OpenPackage(string package)
+    {
+        Tools.Log("Start ueber Windows: " + package); AppInfo a = apps.FirstOrDefault(x => x.Package == package); Note.Quiet(); if (a == null) { Missing(); return; }
+        CastWindow w = casts.FirstOrDefault(c => c.Package == a.Package); if (w != null) { w.Switch(a); if (w.Waiting && device == null) Connect(false); return; }
+        w = new CastWindow(a, p => apps.FirstOrDefault(x => x.Package == p), casts.Count > 0 ? 32 : 0); casts.Add(w); open = casts.Count;
+        w.Closed += delegate { casts.Remove(w); open = casts.Count; UpdateAudio(); Tools.Log("Fenster geschlossen"); if (casts.Count == 0) CheckDevice(); };
+        w.Retry += delegate { if (device != null) Reach(w); else Connect(false); };
+        w.Dropped += delegate { device = null; UpdateAudio(); Tell(); if (w.Auto) Connect(false); };
+        if (device == null) w.Wait("connecting"); w.Show(); w.Activate();
+        if (device == null) Connect(false); else { Reach(w); UpdateAudio(); }
+    }
+    // Antwortet das Handy wirklich noch? Dann verbinden, sonst neu suchen
+    void Reach(CastWindow w)
+    {
+        Device d = device; w.Checking = true;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            bool there = d.Alive();
+            ui.BeginInvoke((Action)delegate
+            {
+                w.Checking = false; if (there && device == d) { w.Attach(d); return; }
+                if (device == d) { device = null; UpdateAudio(); Tell(); } if (device != null) { w.Attach(device); return; }
+                w.Wait("connecting"); Connect(false);
+            });
+        });
+    }
+    void CheckDevice()
+    {
+        if (device == null || casts.Count > 0) return; Device d = device; looked = DateTime.UtcNow;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            bool there = d.Alive();
+            ui.BeginInvoke((Action)delegate { if (device != d) return; if (!there) { device = null; Tell(); } else StartCheck(); });      // Pruefung fortsetzen, wenn keine App mehr offen ist
+        });
+    }
+
+    // Ton des Handys am PC (eigener scrcpy-Prozess ohne Fenster), nur solange eine App offen ist
+    public void UpdateAudio()
+    {
+        if (!Sound || casts.Count == 0 || device == null) { Process o = audio; audio = null; if (o != null) try { o.Kill(); } catch { } return; }
+        if (audio != null) return; var p = audio = new Process { StartInfo = Tools.Psi("scrcpy.exe", "-s " + device.Target + " --no-video --no-control --no-window") };
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            Thread.Sleep(300);      // der Start des App-Fensters hat Vorrang
+            lock (CastWindow.StartLock)
+            {
+                if (audio != p) return;
+                try
+                {
+                    DataReceivedEventHandler l = delegate (object s, DataReceivedEventArgs e) { if (e.Data != null) Tools.Log("Ton: " + e.Data); };
+                    p.OutputDataReceived += l; p.ErrorDataReceived += l; p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); Thread.Sleep(1200);
+                }
+                catch (Exception ex) { Tools.Log("Ton: " + ex.Message); }
+            }
+        });
+    }
+    public void Quit() { Check.Abort(); Sound = false; UpdateAudio(); foreach (CastWindow w in casts.ToArray()) w.Stop(); Application.Current.Shutdown(); }
+}
+
+sealed class FluentMenu : System.Windows.Forms.ToolStripProfessionalRenderer
+{
+    static readonly System.Drawing.Color Back = Look.Dark ? System.Drawing.Color.FromArgb(44, 44, 44) : System.Drawing.Color.FromArgb(249, 249, 249), Over = Look.Dark ? System.Drawing.Color.FromArgb(56, 56, 56) : System.Drawing.Color.FromArgb(240, 240, 240), Line = Look.Dark ? System.Drawing.Color.FromArgb(62, 62, 62) : System.Drawing.Color.FromArgb(229, 229, 229), Fore = Look.Dark ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(26, 26, 26);
+    protected override void OnRenderToolStripBackground(System.Windows.Forms.ToolStripRenderEventArgs e) { e.Graphics.Clear(Back); }
+    protected override void OnRenderToolStripBorder(System.Windows.Forms.ToolStripRenderEventArgs e) { }
+    protected override void OnRenderImageMargin(System.Windows.Forms.ToolStripRenderEventArgs e) { }
+    protected override void OnRenderSeparator(System.Windows.Forms.ToolStripSeparatorRenderEventArgs e) { using (var p = new System.Drawing.Pen(Line)) e.Graphics.DrawLine(p, 0, e.Item.Height / 2, e.Item.Width, e.Item.Height / 2); }
+    protected override void OnRenderMenuItemBackground(System.Windows.Forms.ToolStripItemRenderEventArgs e) { if (e.Item.Selected) using (var b = new System.Drawing.SolidBrush(Over)) e.Graphics.FillRectangle(b, 4, 0, e.Item.Width - 8, e.Item.Height); }
+    protected override void OnRenderItemText(System.Windows.Forms.ToolStripItemTextRenderEventArgs e) { e.TextColor = Fore; base.OnRenderItemText(e); }
+    protected override void OnRenderItemCheck(System.Windows.Forms.ToolStripItemImageRenderEventArgs e) { using (var f = new System.Drawing.Font("Segoe Fluent Icons", 9)) System.Windows.Forms.TextRenderer.DrawText(e.Graphics, "\uE73E", f, e.ImageRectangle, Fore); }
+}
+static class Program
+{
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+    static bool TaskbarDark()
+    {
+        using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) { object v = k == null ? null : k.GetValue("SystemUsesLightTheme"); return v is int && (int)v == 0; }
+    }
+    [STAThread]
+    static int Main(string[] args)
+    {
+        AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges", false);      // Fenster beim Wechsel auf einen Monitor mit anderer Skalierung neu berechnen (ohne Zielversion im Programm sonst aus)
+        Directory.CreateDirectory(Tools.Data); bool first, stop = args.Contains("/quit"); string package = Handover.Package(args); var mutex = new Mutex(true, @"Local\SmfaHandyApps", out first);
+        var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SmfaHandyAppsToggle"); var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SmfaHandyAppsQuit");
+        if (!first)
+        {   // laeuft schon: App weiterreichen oder kurz den Verbindungsstatus zeigen
+            foreach (Process p in Process.GetProcessesByName("HandyApps")) AllowSetForegroundWindow(p.Id);
+            if (package != null) return Handover.Send(package) ? 0 : 1;
+            (stop ? quit : toggle).Set(); return 0;
+        }
+        if (stop) return 0;
+        if (args.Contains("/clean")) { Entries.RemoveAll(); return 0; }       // beim Entfernen des Programms
+        try { string log = Path.Combine(Tools.Data, "log.txt"); if (File.Exists(log) && new FileInfo(log).Length > 200000) File.Delete(log); } catch { }
+        // Bildprozesse dieser App, die ein frueherer Lauf hinterlassen hat (z. B. beim Aktualisieren), beenden: jetzt ist noch kein Fenster offen
+        string own = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "scrcpy");
+        foreach (Process p in Process.GetProcessesByName("scrcpy")) try { if (p.MainModule.FileName.StartsWith(own, StringComparison.OrdinalIgnoreCase)) { p.Kill(); Tools.Log("verwaister Bildprozess beendet"); } } catch { }
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.DispatcherUnhandledException += delegate (object o, DispatcherUnhandledExceptionEventArgs e) { Tools.Log("FEHLER " + e.Exception); e.Handled = true; };
+        var hub = new Hub(); var toast = new Toast(); hub.Note = toast;
+        // Bedienung ueber ein Symbol im Infobereich
+        var menu = new System.Windows.Forms.ContextMenuStrip { Renderer = new FluentMenu(), Font = new System.Drawing.Font("Segoe UI Variable Text", 10.5f), ShowImageMargin = false, ShowCheckMargin = true, Padding = new System.Windows.Forms.Padding(4) };
+        menu.HandleCreated += delegate { int v = 2; Win.DwmSetWindowAttribute(menu.Handle, 33, ref v, 4); };
+        var status = new System.Windows.Forms.ToolStripMenuItem(hub.State) { Enabled = false };
+        var sound = new System.Windows.Forms.ToolStripMenuItem(Lang.T("Ton des Handys am PC", "Phone sound on this PC")) { CheckOnClick = true }; sound.Click += delegate { hub.Sound = sound.Checked; hub.UpdateAudio(); };
+        var again = new System.Windows.Forms.ToolStripMenuItem(Lang.T("Neu verbinden", "Reconnect")); again.Click += delegate { hub.Connect(true); };
+        var bye = new System.Windows.Forms.ToolStripMenuItem(Lang.T("Beenden", "Quit")); bye.Click += delegate { hub.Quit(); };
+        foreach (var i in new[] { status, sound, again, bye }) i.Padding = new System.Windows.Forms.Padding(0, 6, 8, 6);
+        menu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { status, new System.Windows.Forms.ToolStripSeparator(), sound, again, new System.Windows.Forms.ToolStripSeparator(), bye });
+        // Telefon im Infobereich: weiss bzw. schwarz mit Verbindung, grau ohne; jeder Klick oeffnet das Menue
+        bool dark = TaskbarDark(); var iconOn = Icons.Tray(dark, true); var iconOff = Icons.Tray(dark, false);
+        var tray = new System.Windows.Forms.NotifyIcon { Icon = iconOff, Text = Lang.T("Handy-Apps", "Phone apps"), Visible = true, ContextMenuStrip = menu };
+        var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
+        tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
+        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Deine Handy-Apps findest du im Startmenü.", "You'll find your phone apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, false); };
+        hub.Changed = delegate { status.Text = hub.State; tray.Icon = hub.Connected ? iconOn : iconOff; string t = Lang.T("Handy-Apps: ", "Phone apps: ") + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
+        hub.Changed();
+        new Thread(delegate () { while (true) { int i = WaitHandle.WaitAny(new WaitHandle[] { toggle, quit }); app.Dispatcher.BeginInvoke((Action)delegate { if (i == 0) showState(); else hub.Quit(); }); } }) { IsBackground = true }.Start();
+        Handover.Listen(delegate (string p) { app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(p); }); }); if (package != null) app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(package); });
+        app.Exit += delegate { Check.Abort(); tray.Visible = false; tray.Dispose(); };
+        app.Run(); GC.KeepAlive(mutex); return 0;
+    }
+}

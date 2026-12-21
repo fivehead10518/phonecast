@@ -1,4 +1,4 @@
-// Installer fuer Android Screen Mirror (gleiches Muster wie Android Mouse Bridge).
+// Installer fuer Screen Mirror for Android (gleiches Muster wie Mouse Bridge for Android).
 // Oberflaeche: ausschliesslich der Windows-Aufgabendialog (siehe shared\Native.cs).
 // Installation pro Benutzer, ohne Administratorrechte, mit Eintrag unter "Installierte Apps".
 //
@@ -18,23 +18,24 @@ using System.Threading;
 using Microsoft.Win32;
 using WinNative;
 
-[assembly: AssemblyTitle("Android Screen Mirror Setup")]
-[assembly: AssemblyDescription("Android Screen Mirror Setup")]
-[assembly: AssemblyProduct("Android Screen Mirror")]
-[assembly: AssemblyVersion("1.0.8.0")]
-[assembly: AssemblyFileVersion("1.0.8.0")]
-[assembly: AssemblyInformationalVersion("1.0.8")]
+[assembly: AssemblyTitle("Screen Mirror for Android Setup")]
+[assembly: AssemblyDescription("Screen Mirror for Android Setup")]
+[assembly: AssemblyProduct("Screen Mirror for Android")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyInformationalVersion("2.0.0")]
 
 namespace AppSetup
 {
     // ================================================================== App-spezifischer Teil
     static class App
     {
-        public const string Id = "AndroidScreenMirror";            // Ordner, Registry, App-ID
-        public const string Name = "Android Screen Mirror";        // Anzeigename (Startmenue, Taskleiste, Apps)
-        public const string Version = "1.0.8";
-        public const string Publisher = "Android Screen Mirror";
-        public const string Exe = "AndroidScreenMirror.exe";       // Starter im Installationsordner
+        public const string Id = "ScreenMirrorForAndroid";            // Ordner, Registry, App-ID
+        public const string Name = "Screen Mirror for Android";        // Anzeigename (Startmenue, Taskleiste, Apps)
+        public const string OldId = "AndroidScreenMirror", OldName = "Android Screen Mirror";   // bis 1.0.8
+        public const string Version = "2.0.0";
+        public const string Publisher = "Screen Mirror for Android";
+        public const string Exe = "ScreenMirrorForAndroid.exe";       // Starter im Installationsordner
 
         public static string Description
         {
@@ -44,20 +45,23 @@ namespace AppSetup
                     "Zeigt den Bildschirm Ihres Android-Geräts in einem Fenster auf diesem PC an – per WLAN oder USB. " +
                     "Die App wird nur für Ihr Benutzerkonto installiert und benötigt keine Administratorrechte.",
                     "Shows the screen of your Android device in a window on this PC – over Wi-Fi or USB. " +
-                    "It's installed for your user account only and doesn't need administrator rights.");
+                    "It's installed for your user account only and doesn't need administrator rights.") + "\n\n" + Lang.T(
+                    "Neu: Handy-Apps – jede App Ihres Handys erscheint im Startmenü und öffnet sich in einem eigenen Fenster.",
+                    "New: phone apps – every app on your phone appears in the Start menu and opens in its own window.");
             }
         }
 
         // Eine Option als Kontrollkaestchen auf der ersten Seite
         public static string OptionText { get { return Lang.T("Verknüpfung auf dem Desktop erstellen", "Create a desktop shortcut"); } }
         public static bool OptionDefault { get { return false; } }
-        public static bool OptionCurrent() { return File.Exists(DesktopLink); }
+        public static bool OptionCurrent() { return File.Exists(DesktopLink) || File.Exists(OldDesktopLink); }
         public static void ApplyOption(bool on)
         {
             if (on) AppModel.CreateShortcut(DesktopLink, Setup.LauncherPath, null, Setup.InstallDir, Setup.LauncherPath, Name, Id);
             else if (File.Exists(DesktopLink)) File.Delete(DesktopLink);
         }
         public static void RemoveOption() { if (File.Exists(DesktopLink)) File.Delete(DesktopLink); }
+        public static string OldDesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), OldName + ".lnk"); } }
         static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk"); } }
 
         public static string DoneText
@@ -68,7 +72,9 @@ namespace AppSetup
                     "Sie finden die App unter „Alle Apps“ im Startmenü. Zum Anheften an die Taskleiste: rechte Maustaste auf den Eintrag › „An Taskleiste anheften“.\n\n" +
                     "Beim ersten Start: Schalten Sie in den Entwickleroptionen Ihres Android-Geräts „USB-Debugging“ ein und schließen Sie das Gerät einmal per USB-Kabel an. Danach verbindet sich die App auch per WLAN.",
                     "You'll find the app under \"All apps\" in the Start menu. To pin it to the taskbar: right-click the entry › \"Pin to taskbar\".\n\n" +
-                    "On first start: turn on \"USB debugging\" in the developer options of your Android device and connect the device once with a USB cable. After that, the app also connects over Wi-Fi.");
+                    "On first start: turn on \"USB debugging\" in the developer options of your Android device and connect the device once with a USB cable. After that, the app also connects over Wi-Fi.") + "\n\n" + Lang.T(
+                    "Handy-Apps: Sobald Ihr Handy verbunden ist, erscheinen seine Apps unter „Alle Apps“ in der Kategorie „Telefon“. Das Handysymbol im Infobereich zeigt, ob das Handy verbunden ist.",
+                    "Phone apps: as soon as your phone is connected, its apps appear under \"All apps\" in the \"Phone\" category. The phone icon in the notification area shows whether the phone is connected.");
             }
         }
         public static string KeptText { get { return Lang.T("Ihre Einstellungen sind erhalten geblieben.", "Your settings have been kept."); } }
@@ -76,8 +82,8 @@ namespace AppSetup
         {
             get
             {
-                return Lang.T("Entfernt das Programm, den Eintrag im Startmenü und die Desktop-Verknüpfung.",
-                              "This removes the program, its Start menu entry and its desktop shortcut.");
+                return Lang.T("Entfernt das Programm, die Einträge im Startmenü (auch die der Handy-Apps) und die Desktop-Verknüpfung.",
+                              "This removes the program, its Start menu entries (including the phone apps) and its desktop shortcut.");
             }
         }
         public static string DeleteSettingsText { get { return Lang.T("Auch Einstellungen löschen (gemerktes Gerät)", "Also delete settings (remembered device)"); } }
@@ -105,7 +111,19 @@ namespace AppSetup
         static readonly string StartMenuLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), App.Name + ".lnk");
         static readonly string SettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), App.Id);
         static readonly string LocalDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), App.Id);
+        // Installation unter dem frueheren Namen (bis 1.0.8): wird beim Installieren uebernommen und entfernt
+        static readonly string OldInstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", App.OldId);
+        static readonly string OldUninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + App.OldId;
+        static readonly string OldStartMenuLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), App.OldName + ".lnk");
+        static readonly string OldSettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), App.OldId);
         static string Title { get { return App.Name; } }
+        // Handy-Apps: eigenes Programm im Unterordner, startet mit Windows (Symbol im Infobereich, Eintraege im Startmenue)
+        static readonly string PhoneExe = Path.Combine(InstallDir, "phone-apps", "HandyApps.exe");
+        static readonly string PhoneAutostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), App.Name + " - Phone apps.lnk");
+        static readonly string PhoneData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmfaHandyApps");
+        // fruehere Testfassung der Handy-Apps (eigener Ordner, eigene Autostart-Verknuepfung): wird ersetzt
+        static readonly string ProtoDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "HandyApps");
+        static readonly string ProtoAutostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Handy-Apps.lnk");
 
         [STAThread]
         static int Main(string[] args)
@@ -136,7 +154,7 @@ namespace AppSetup
                            "The program files were not found. First extract the entire ZIP archive, then run Setup.exe from the extracted folder."));
                 return 2;
             }
-            bool installed = Registry.CurrentUser.OpenSubKey(UninstallKey) != null;
+            bool installed = Registry.CurrentUser.OpenSubKey(UninstallKey) != null || Registry.CurrentUser.OpenSubKey(OldUninstallKey) != null;
             bool option = installed ? App.OptionCurrent() : App.OptionDefault;
 
             if (quiet) { DoInstall(source, option, null); return 0; }
@@ -195,7 +213,10 @@ namespace AppSetup
             // Ein von einer frueheren Deinstallation vorgemerktes Aufraeumen darf die neue Installation nicht loeschen
             using (var ro = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce", true))
                 if (ro != null) ro.DeleteValue(App.Id + "Cleanup", false);
-            StopOwnProcesses(false);
+            QuitPhoneApps(PhoneExe); QuitPhoneApps(Path.Combine(ProtoDir, "HandyApps.exe"));
+            StopOwnProcesses(false, InstallDir);
+            StopOwnProcesses(false, OldInstallDir);
+            StopOwnProcesses(false, ProtoDir);
             Directory.CreateDirectory(InstallDir);
 
             // Programmdateien kopieren (unveraenderte Dateien werden uebersprungen). app\arm64\ enthaelt die ARM64-Ausgabe
@@ -243,6 +264,65 @@ namespace AppSetup
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                 k.SetValue("UninstallString", "\"" + uninstaller + "\" /uninstall");
                 k.SetValue("QuietUninstallString", "\"" + uninstaller + "\" /uninstall /quiet");
+            }
+            RemoveOldInstallation();
+            RemovePhoneAppsTest();
+            if (File.Exists(PhoneExe))
+            {
+                AppModel.CreateShortcut(PhoneAutostart, PhoneExe, null, Path.GetDirectoryName(PhoneExe), PhoneExe, Lang.T("Handy-Apps von " + App.Name, "Phone apps of " + App.Name), null);
+                try { Process.Start(new ProcessStartInfo(PhoneExe) { WorkingDirectory = Path.GetDirectoryName(PhoneExe), UseShellExecute = false }); } catch { }
+            }
+        }
+
+        // Handy-Apps geordnet beenden (es raeumt seine Fenster und Bildprozesse selbst auf)
+        static void QuitPhoneApps(string exe)
+        {
+            if (!File.Exists(exe)) return;
+            try { using (var p = Process.Start(new ProcessStartInfo(exe, "/quit") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(5000); } catch { }
+            for (int i = 0; i < 50 && PhoneAppsRunning(exe); i++) Thread.Sleep(100);
+        }
+        static bool PhoneAppsRunning(string exe)
+        {
+            foreach (var p in Process.GetProcessesByName("HandyApps"))
+                try { if (SamePath(p.MainModule.FileName, exe)) return true; } catch { }
+            return false;
+        }
+        static void RemovePhoneAppsTest()
+        {
+            try { if (File.Exists(ProtoAutostart)) File.Delete(ProtoAutostart); } catch { }
+            if (!Directory.Exists(ProtoDir)) return;
+            foreach (var f in Directory.GetFiles(ProtoDir, "*", SearchOption.AllDirectories)) { try { File.Delete(f); } catch { } }
+            try { Directory.Delete(ProtoDir, true); }
+            catch
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce"))
+                    k.SetValue("HandyAppsCleanup", "\"" + Path.Combine(Environment.SystemDirectory, "cmd.exe") + "\" /d /c rmdir /s /q \"" + ProtoDir + "\"");
+            }
+        }
+
+        // Bis 1.0.8 hiess die App "Android Screen Mirror": Einstellungen uebernehmen, den alten Eintrag entfernen.
+        // Erst am Ende, wenn die neue Installation vollstaendig ist.
+        static void RemoveOldInstallation()
+        {
+            if (Directory.Exists(OldSettingsDir) && !Directory.Exists(SettingsDir))
+            {
+                try { Directory.Move(OldSettingsDir, SettingsDir); }
+                catch
+                {
+                    Directory.CreateDirectory(SettingsDir);
+                    foreach (var f in Directory.GetFiles(OldSettingsDir)) { try { File.Copy(f, Path.Combine(SettingsDir, Path.GetFileName(f)), true); } catch { } }
+                }
+            }
+            foreach (var f in new[] { OldStartMenuLink, App.OldDesktopLink }) { try { if (File.Exists(f)) File.Delete(f); } catch { } }
+            Registry.CurrentUser.DeleteSubKeyTree(OldUninstallKey, false);
+            if (!Directory.Exists(OldInstallDir)) return;
+            foreach (var f in Directory.GetFiles(OldInstallDir, "*", SearchOption.AllDirectories)) { try { File.Delete(f); } catch { } }
+            try { Directory.Delete(OldInstallDir, true); }
+            catch
+            {
+                // adb.exe laeuft noch als gemeinsamer Server: Rest bei der naechsten Anmeldung entfernen
+                using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce"))
+                    k.SetValue(App.OldId + "Cleanup", "\"" + Path.Combine(Environment.SystemDirectory, "cmd.exe") + "\" /d /c rmdir /s /q \"" + OldInstallDir + "\"");
             }
         }
 
@@ -297,7 +377,11 @@ namespace AppSetup
         {
             // adb nicht beenden: ein laufender adb-Server wird auch von anderen Programmen genutzt.
             // Bleibt adb.exe dadurch gesperrt, entfernt ScheduleFolderRemoval den Rest bei der naechsten Anmeldung.
-            StopOwnProcesses(false);
+            QuitPhoneApps(PhoneExe);
+            if (File.Exists(PhoneExe))      // entfernt die Startmenue-Eintraege der Handy-Apps
+                try { using (var p = Process.Start(new ProcessStartInfo(PhoneExe, "/clean") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(15000); } catch { }
+            try { if (File.Exists(PhoneAutostart)) File.Delete(PhoneAutostart); } catch { }
+            StopOwnProcesses(false, InstallDir);
             if (File.Exists(StartMenuLink)) File.Delete(StartMenuLink);
             App.RemoveOption();
             Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
@@ -306,7 +390,7 @@ namespace AppSetup
                     if (!SamePath(f, SelfPath)) { try { File.Delete(f); } catch { } }
             if (deleteSettings)
             {
-                foreach (var d in new[] { SettingsDir, LocalDataDir })
+                foreach (var d in new[] { SettingsDir, LocalDataDir, PhoneData })
                     if (Directory.Exists(d)) { try { Directory.Delete(d, true); } catch { } }
             }
         }
@@ -329,10 +413,10 @@ namespace AppSetup
         // Nur die EIGENEN Prozesse beenden (Programmdatei oder Befehlszeile im Installationsordner).
         // adb nur, wenn eine geaenderte adb.exe sonst nicht ersetzt werden kann: es ist ein gemeinsamer Server,
         // den auch andere Programme nutzen.
-        static void StopOwnProcesses(bool includeAdb)
+        static void StopOwnProcesses(bool includeAdb, string root)
         {
             int self = Process.GetCurrentProcess().Id;
-            string dir = InstallDir.TrimEnd('\\') + "\\";
+            string dir = root.TrimEnd('\\') + "\\";
             using (var s = new ManagementObjectSearcher("SELECT ProcessId, ExecutablePath, CommandLine FROM Win32_Process"))
             {
                 foreach (ManagementObject o in s.Get())
@@ -368,7 +452,7 @@ namespace AppSetup
             catch (IOException)
             {
                 // Datei in Benutzung (z. B. adb-Server dieser App): eigenen Prozess beenden und erneut versuchen
-                StopOwnProcesses(true);
+                StopOwnProcesses(true, InstallDir);
                 Thread.Sleep(500);
                 File.Copy(src, dest, true);
             }
