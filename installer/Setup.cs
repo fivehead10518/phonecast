@@ -46,8 +46,8 @@ namespace AppSetup
                     "Die App wird nur für Ihr Benutzerkonto installiert und benötigt keine Administratorrechte.",
                     "Shows the screen of your Android device in a window on this PC – over Wi-Fi or USB. " +
                     "It's installed for your user account only and doesn't need administrator rights.") + "\n\n" + Lang.T(
-                    "Neu: Handy-Apps – jede App Ihres Handys erscheint im Startmenü und öffnet sich in einem eigenen Fenster.",
-                    "New: phone apps – every app on your phone appears in the Start menu and opens in its own window.");
+                    "Neu: Phonecast – jede App Ihres Handys erscheint im Startmenü und öffnet sich in einem eigenen Fenster.",
+                    "New: Phonecast – every app on your phone appears in the Start menu and opens in its own window.");
             }
         }
 
@@ -73,8 +73,8 @@ namespace AppSetup
                     "Beim ersten Start: Schalten Sie in den Entwickleroptionen Ihres Android-Geräts „USB-Debugging“ ein und schließen Sie das Gerät einmal per USB-Kabel an. Danach verbindet sich die App auch per WLAN.",
                     "You'll find the app under \"All apps\" in the Start menu. To pin it to the taskbar: right-click the entry › \"Pin to taskbar\".\n\n" +
                     "On first start: turn on \"USB debugging\" in the developer options of your Android device and connect the device once with a USB cable. After that, the app also connects over Wi-Fi.") + "\n\n" + Lang.T(
-                    "Handy-Apps: Sobald Ihr Handy verbunden ist, erscheinen seine Apps unter „Alle Apps“ in der Kategorie „Telefon“. Das Handysymbol im Infobereich zeigt, ob das Handy verbunden ist.",
-                    "Phone apps: as soon as your phone is connected, its apps appear under \"All apps\" in the \"Phone\" category. The phone icon in the notification area shows whether the phone is connected.");
+                    "Phonecast: Sobald Ihr Handy verbunden ist, erscheinen seine Apps unter „Alle Apps“ in der Kategorie „Telefon“. Das Handysymbol im Infobereich zeigt, ob das Handy verbunden ist.",
+                    "Phonecast: as soon as your phone is connected, its apps appear under \"All apps\" in the \"Phone\" category. The phone icon in the notification area shows whether the phone is connected.");
             }
         }
         public static string KeptText { get { return Lang.T("Ihre Einstellungen sind erhalten geblieben.", "Your settings have been kept."); } }
@@ -82,8 +82,8 @@ namespace AppSetup
         {
             get
             {
-                return Lang.T("Entfernt das Programm, die Einträge im Startmenü (auch die der Handy-Apps) und die Desktop-Verknüpfung.",
-                              "This removes the program, its Start menu entries (including the phone apps) and its desktop shortcut.");
+                return Lang.T("Entfernt das Programm, die Einträge im Startmenü (auch die von Phonecast) und die Desktop-Verknüpfung.",
+                              "This removes the program, its Start menu entries (including Phonecast) and its desktop shortcut.");
             }
         }
         public static string DeleteSettingsText { get { return Lang.T("Auch Einstellungen löschen (gemerktes Gerät)", "Also delete settings (remembered device)"); } }
@@ -117,10 +117,14 @@ namespace AppSetup
         static readonly string OldStartMenuLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), App.OldName + ".lnk");
         static readonly string OldSettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), App.OldId);
         static string Title { get { return App.Name; } }
-        // Handy-Apps: eigenes Programm im Unterordner, startet mit Windows (Symbol im Infobereich, Eintraege im Startmenue)
-        static readonly string PhoneExe = Path.Combine(InstallDir, "phone-apps", "HandyApps.exe");
-        static readonly string PhoneAutostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), App.Name + " - Phone apps.lnk");
-        static readonly string PhoneData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmfaHandyApps");
+        // Phonecast: eigenes Programm im Unterordner, startet mit Windows (Symbol im Infobereich, Eintraege im Startmenue)
+        static readonly string PhoneExe = Path.Combine(InstallDir, "phonecast", "Phonecast.exe");
+        static readonly string PhoneAutostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Phonecast.lnk");
+        // bis 2.0.0 (Handy-Apps): anderer Ordner, Name und Datenordner
+        static readonly string OldPhoneExe = Path.Combine(InstallDir, "phone-apps", "HandyApps.exe");
+        static readonly string OldPhoneAutostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), App.Name + " - Phone apps.lnk");
+        static readonly string PhoneData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Phonecast");
+        static readonly string OldPhoneData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmfaHandyApps");
         // fruehere Testfassung der Handy-Apps (eigener Ordner, eigene Autostart-Verknuepfung): wird ersetzt
         static readonly string ProtoDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "HandyApps");
         static readonly string ProtoAutostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Handy-Apps.lnk");
@@ -213,7 +217,7 @@ namespace AppSetup
             // Ein von einer frueheren Deinstallation vorgemerktes Aufraeumen darf die neue Installation nicht loeschen
             using (var ro = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce", true))
                 if (ro != null) ro.DeleteValue(App.Id + "Cleanup", false);
-            QuitPhoneApps(PhoneExe); QuitPhoneApps(Path.Combine(ProtoDir, "HandyApps.exe"));
+            QuitPhoneApps(PhoneExe); QuitPhoneApps(OldPhoneExe); QuitPhoneApps(Path.Combine(ProtoDir, "HandyApps.exe"));
             StopOwnProcesses(false, InstallDir);
             StopOwnProcesses(false, OldInstallDir);
             StopOwnProcesses(false, ProtoDir);
@@ -269,12 +273,12 @@ namespace AppSetup
             RemovePhoneAppsTest();
             if (File.Exists(PhoneExe))
             {
-                AppModel.CreateShortcut(PhoneAutostart, PhoneExe, null, Path.GetDirectoryName(PhoneExe), PhoneExe, Lang.T("Handy-Apps von " + App.Name, "Phone apps of " + App.Name), null);
+                AppModel.CreateShortcut(PhoneAutostart, PhoneExe, null, Path.GetDirectoryName(PhoneExe), PhoneExe, "Phonecast - " + App.Name, null);
                 try { Process.Start(new ProcessStartInfo(PhoneExe) { WorkingDirectory = Path.GetDirectoryName(PhoneExe), UseShellExecute = false }); } catch { }
             }
         }
 
-        // Handy-Apps geordnet beenden (es raeumt seine Fenster und Bildprozesse selbst auf)
+        // Phonecast geordnet beenden (es raeumt seine Fenster und Bildprozesse selbst auf)
         static void QuitPhoneApps(string exe)
         {
             if (!File.Exists(exe)) return;
@@ -283,13 +287,14 @@ namespace AppSetup
         }
         static bool PhoneAppsRunning(string exe)
         {
-            foreach (var p in Process.GetProcessesByName("HandyApps"))
+            foreach (var p in Process.GetProcessesByName("Phonecast").Concat(Process.GetProcessesByName("HandyApps")))
                 try { if (SamePath(p.MainModule.FileName, exe)) return true; } catch { }
             return false;
         }
         static void RemovePhoneAppsTest()
         {
-            try { if (File.Exists(ProtoAutostart)) File.Delete(ProtoAutostart); } catch { }
+            foreach (string l in new[] { ProtoAutostart, OldPhoneAutostart }) try { if (File.Exists(l)) File.Delete(l); } catch { }
+            try { string od = Path.GetDirectoryName(OldPhoneExe); if (Directory.Exists(od)) Directory.Delete(od, true); } catch { }
             if (!Directory.Exists(ProtoDir)) return;
             foreach (var f in Directory.GetFiles(ProtoDir, "*", SearchOption.AllDirectories)) { try { File.Delete(f); } catch { } }
             try { Directory.Delete(ProtoDir, true); }
@@ -378,7 +383,7 @@ namespace AppSetup
             // adb nicht beenden: ein laufender adb-Server wird auch von anderen Programmen genutzt.
             // Bleibt adb.exe dadurch gesperrt, entfernt ScheduleFolderRemoval den Rest bei der naechsten Anmeldung.
             QuitPhoneApps(PhoneExe);
-            if (File.Exists(PhoneExe))      // entfernt die Startmenue-Eintraege der Handy-Apps
+            if (File.Exists(PhoneExe))      // entfernt die Startmenue-Eintraege von Phonecast
                 try { using (var p = Process.Start(new ProcessStartInfo(PhoneExe, "/clean") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(15000); } catch { }
             try { if (File.Exists(PhoneAutostart)) File.Delete(PhoneAutostart); } catch { }
             StopOwnProcesses(false, InstallDir);
@@ -390,7 +395,7 @@ namespace AppSetup
                     if (!SamePath(f, SelfPath)) { try { File.Delete(f); } catch { } }
             if (deleteSettings)
             {
-                foreach (var d in new[] { SettingsDir, LocalDataDir, PhoneData })
+                foreach (var d in new[] { SettingsDir, LocalDataDir, PhoneData, OldPhoneData })
                     if (Directory.Exists(d)) { try { Directory.Delete(d, true); } catch { } }
             }
         }

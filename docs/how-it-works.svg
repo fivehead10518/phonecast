@@ -1,17 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 490" width="800" height="490" role="img" aria-labelledby="title desc">
   <title id="title">How Screen Mirror for Android works</title>
-  <desc id="desc">A Windows PC with a window that shows the screen of an Android phone standing next to it. The picture of the phone goes to the PC over Wi-Fi, mouse and keyboard input goes back to the phone.</desc>
-  <!-- Same PC and Fluent styling as the Mouse Bridge for Android picture (Windows blue #0078D4, Segoe UI, light
-       surface, soft shadows); the Android screen in green #30DD81 from the app icon. -->
+  <desc id="desc">A Windows PC next to an Android phone, connected over Wi-Fi. The same three apps are on the phone's home screen and, with Phonecast, open in three windows of different sizes on the PC, each with its own button in the taskbar. Open phone apps from the Start menu, resize them freely and use several at once while the phone stays usable.</desc>
+  <!-- Fluent styling as in the Mouse Bridge for Android picture (Windows blue #0078D4, Segoe UI, light surface, soft
+       shadows); the phone wallpaper in green #30DD81 from the app icon. Few, large labels: GitHub shows the picture at
+       about 570-880 px wide. -->
   <defs>
     <style>
       text { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif; }
-      /* sizes chosen so the text is still ~14 px when GitHub scales the picture into the README column */
-      .title { fill: #1b1b1b; font-weight: 600; font-size: 19px; }
-      .body  { fill: #505050; font-size: 16px; }
-      .label { fill: #505050; font-size: 17px; }
-      .flow  { font-size: 15px; font-weight: 600; }
-      .num   { fill: #ffffff; font-weight: 600; font-size: 16px; text-anchor: middle; }
+      .title { fill: #1b1b1b; font-weight: 600; font-size: 21px; }
+      .body  { fill: #505050; font-size: 17px; }
+      .label { fill: #404040; font-size: 19px; font-weight: 600; }
     </style>
     <linearGradient id="pcScreen" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#005FB8"/>
@@ -26,112 +24,114 @@
     <filter id="elev" x="-15%" y="-10%" width="130%" height="130%">
       <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.14"/>
     </filter>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="160%">
-      <feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.25"/>
-    </filter>
-    <marker id="arrowGreen" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 Z" fill="#1FB868"/>
-    </marker>
-    <marker id="arrowBlue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 Z" fill="#0078D4"/>
-    </marker>
     <path id="cursor" d="M0 0 L0 22 L6 17 L10 26 L14 24 L10 15 L18 15 Z" fill="#ffffff" stroke="#1b1b1b" stroke-width="1.5" stroke-linejoin="round"/>
-    <!-- the Android screen: drawn once, shown on the device and (smaller) in the window on the PC -->
-    <symbol id="androidScreen" viewBox="0 0 130 236">
-      <rect width="130" height="236" fill="url(#devScreen)"/>
-      <rect x="10" y="8" width="24" height="5" rx="2.5" fill="#ffffff" opacity="0.85"/>
-      <rect x="104" y="8" width="16" height="5" rx="2.5" fill="#ffffff" opacity="0.85"/>
-      <rect x="12" y="30" width="106" height="52" rx="14" fill="#ffffff" opacity="0.9"/>
-      <rect x="24" y="44" width="46" height="9" rx="4.5" fill="#077063"/>
-      <rect x="24" y="61" width="74" height="7" rx="3.5" fill="#077063" opacity="0.4"/>
-      <g fill="#ffffff" opacity="0.92">
-        <circle cx="31" cy="178" r="11"/><circle cx="65" cy="178" r="11"/><circle cx="99" cy="178" r="11"/>
-        <circle cx="31" cy="210" r="11"/><circle cx="65" cy="210" r="11"/><circle cx="99" cy="210" r="11"/>
-      </g>
+
+    <!-- the three phone apps: chat (orange), music (purple), map (teal) -->
+    <symbol id="iconChat" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="10" fill="#FF8C42"/>
+      <path d="M11 12 h18 a4 4 0 0 1 4 4 v8 a4 4 0 0 1 -4 4 h-10 l-6 5 v-5 h-2 a4 4 0 0 1 -4 -4 v-8 a4 4 0 0 1 4 -4 Z" fill="#ffffff"/>
+    </symbol>
+    <symbol id="iconMusic" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="10" fill="#7A5AF8"/>
+      <path d="M16 11 L29 8 V26 a4.5 4.5 0 1 1 -3 -4.2 V13.5 L19 15 V29 a4.5 4.5 0 1 1 -3 -4.2 Z" fill="#ffffff"/>
+    </symbol>
+    <symbol id="iconMap" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="10" fill="#0E9F8E"/>
+      <path d="M20 8 a9 9 0 0 1 9 9 c0 7 -9 15 -9 15 s-9 -8 -9 -15 a9 9 0 0 1 9 -9 Z" fill="#ffffff"/>
+      <circle cx="20" cy="17" r="3.5" fill="#0E9F8E"/>
     </symbol>
   </defs>
 
   <!-- surface (own background: reads the same in GitHub's light and dark theme) -->
-  <rect x="1" y="1" width="958" height="498" rx="12" fill="#f3f3f3" stroke="#e5e5e5" stroke-width="1.5"/>
+  <rect x="1" y="1" width="798" height="488" rx="12" fill="#f3f3f3" stroke="#e5e5e5" stroke-width="1.5"/>
+
+  <!-- device labels -->
+  <text class="label" x="250" y="36" text-anchor="middle">Windows PC</text>
+  <text class="label" x="680" y="36" text-anchor="middle">Android phone</text>
 
   <!-- Windows PC -->
   <g filter="url(#elev)">
-    <rect x="60" y="40" width="440" height="270" rx="12" fill="#202020"/>
-    <rect x="248" y="310" width="64" height="32" fill="#2b2b2b"/>
-    <rect x="196" y="342" width="168" height="10" rx="5" fill="#2b2b2b"/>
+    <rect x="40" y="52" width="420" height="268" rx="12" fill="#202020"/>
+    <rect x="218" y="320" width="64" height="30" fill="#2b2b2b"/>
+    <rect x="170" y="350" width="160" height="10" rx="5" fill="#2b2b2b"/>
   </g>
-  <rect x="73" y="53" width="414" height="244" rx="6" fill="url(#pcScreen)"/>
-  <!-- another window in the background -->
-  <rect x="96" y="84" width="196" height="132" rx="8" fill="#ffffff" opacity="0.94" filter="url(#soft)"/>
-  <rect x="108" y="98" width="70" height="8" rx="4" fill="#0078D4" opacity="0.55"/>
-  <rect x="108" y="116" width="120" height="6" rx="3" fill="#c8c8c8"/>
-  <rect x="108" y="130" width="96" height="6" rx="3" fill="#c8c8c8"/>
-  <!-- the mirror window: right third of the screen, exact aspect ratio of the device -->
-  <g filter="url(#elev)">
-    <rect x="352" y="60" width="114" height="210" rx="8" fill="#fbfbfb"/>
+  <rect x="52" y="64" width="396" height="244" rx="6" fill="url(#pcScreen)"/>
+
+  <!-- chat app: tall window -->
+  <g filter="url(#elev)"><rect x="64" y="84" width="100" height="186" rx="7" fill="#ffffff"/></g>
+  <use href="#iconChat" x="71" y="90" width="11" height="11"/>
+  <rect x="87" y="93" width="34" height="5" rx="2.5" fill="#8a8a8a"/>
+  <rect x="68" y="106" width="92" height="24" fill="#FF8C42"/>
+  <rect x="74" y="140" width="56" height="16" rx="8" fill="#FFE7D6"/>
+  <rect x="98" y="164" width="56" height="16" rx="8" fill="#FF8C42" opacity="0.85"/>
+  <rect x="74" y="188" width="64" height="16" rx="8" fill="#FFE7D6"/>
+  <rect x="104" y="212" width="50" height="16" rx="8" fill="#FF8C42" opacity="0.85"/>
+  <rect x="74" y="244" width="80" height="16" rx="8" fill="#f0f0f0"/>
+
+  <!-- music app: resized larger and wider -->
+  <g filter="url(#elev)"><rect x="176" y="74" width="152" height="200" rx="7" fill="#ffffff"/></g>
+  <use href="#iconMusic" x="183" y="80" width="11" height="11"/>
+  <rect x="199" y="83" width="34" height="5" rx="2.5" fill="#8a8a8a"/>
+  <rect x="186" y="100" width="132" height="92" rx="10" fill="#7A5AF8"/>
+  <path d="M244 130 L 266 146 L 244 162 Z" fill="#ffffff"/>
+  <rect x="186" y="204" width="132" height="6" rx="3" fill="#E4DDFE"/>
+  <rect x="186" y="204" width="70" height="6" rx="3" fill="#7A5AF8"/>
+  <rect x="186" y="222" width="96" height="9" rx="4.5" fill="#c8c8c8"/>
+  <rect x="186" y="240" width="64" height="7" rx="3.5" fill="#dedede"/>
+  <use href="#cursor" transform="translate(322 266) scale(0.85)"/>
+
+  <!-- map app -->
+  <g filter="url(#elev)"><rect x="340" y="96" width="96" height="174" rx="7" fill="#ffffff"/></g>
+  <use href="#iconMap" x="347" y="102" width="11" height="11"/>
+  <rect x="363" y="105" width="34" height="5" rx="2.5" fill="#8a8a8a"/>
+  <rect x="344" y="118" width="88" height="148" fill="#DDF3EF"/>
+  <path d="M344 170 L 400 150 L 432 196 M 372 118 L 388 266 M 344 232 L 432 214" fill="none" stroke="#ffffff" stroke-width="6"/>
+  <path d="M388 160 a10 10 0 0 1 10 10 c0 8 -10 16 -10 16 s-10 -8 -10 -16 a10 10 0 0 1 10 -10 Z" fill="#0E9F8E"/>
+  <circle cx="388" cy="170" r="3.5" fill="#ffffff"/>
+
+  <!-- taskbar: Start and the three apps -->
+  <path d="M52 286 H448 V302 a6 6 0 0 1 -6 6 H58 a6 6 0 0 1 -6 -6 Z" fill="#f3f3f3" opacity="0.92"/>
+  <g fill="#0078D4">
+    <rect x="198" y="290" width="6" height="6" rx="1"/><rect x="205" y="290" width="6" height="6" rx="1"/>
+    <rect x="198" y="297" width="6" height="6" rx="1"/><rect x="205" y="297" width="6" height="6" rx="1"/>
   </g>
-  <rect x="362" y="68" width="34" height="6" rx="3" fill="#8a8a8a"/>
-  <rect x="436" y="68" width="8" height="6" rx="1.5" fill="#b0b0b0"/>
-  <rect x="450" y="68" width="8" height="6" rx="1.5" fill="#b0b0b0"/>
-  <svg x="356" y="80" width="106" height="186" viewBox="0 0 130 236" preserveAspectRatio="none">
-    <use href="#androidScreen"/>
-  </svg>
-  <use href="#cursor" transform="translate(408 196) scale(0.8)"/>
-  <!-- taskbar with the app icon -->
-  <path d="M73 277 H487 V291 a6 6 0 0 1 -6 6 H79 a6 6 0 0 1 -6 -6 Z" fill="#f3f3f3" opacity="0.88"/>
-  <rect x="256" y="281" width="12" height="12" rx="3" fill="#0078D4"/>
-  <rect x="274" y="281" width="12" height="12" rx="3" fill="#8a8a8a" opacity="0.7"/>
-  <rect x="292" y="281" width="12" height="12" rx="3" fill="#077063"/>
-  <rect x="295" y="285" width="6" height="4" rx="2" fill="#30DD81"/>
-  <rect x="294" y="294" width="8" height="2" rx="1" fill="#077063"/>
-  <!-- keyboard and mouse -->
-  <rect x="140" y="372" width="250" height="28" rx="6" fill="#ffffff" stroke="#d1d1d1" stroke-width="1.5" filter="url(#soft)"/>
-  <rect x="420" y="368" width="24" height="36" rx="12" fill="#ffffff" stroke="#d1d1d1" stroke-width="1.5" filter="url(#soft)"/>
+  <use href="#iconChat" x="222" y="289" width="15" height="15"/>
+  <use href="#iconMusic" x="244" y="289" width="15" height="15"/>
+  <use href="#iconMap" x="266" y="289" width="15" height="15"/>
+  <g fill="#0078D4"><rect x="226" y="305" width="7" height="2" rx="1"/><rect x="248" y="305" width="7" height="2" rx="1"/><rect x="270" y="305" width="7" height="2" rx="1"/></g>
 
-  <!-- Android phone / tablet -->
-  <rect x="696" y="58" width="152" height="262" rx="22" fill="#202020" filter="url(#elev)"/>
-  <svg x="707" y="71" width="130" height="236" viewBox="0 0 130 236">
-    <rect width="130" height="236" rx="10" fill="#ffffff"/>
-    <use href="#androidScreen"/>
-  </svg>
+  <!-- Android phone with the same three apps -->
+  <rect x="610" y="56" width="140" height="262" rx="22" fill="#202020" filter="url(#elev)"/>
+  <rect x="620" y="68" width="120" height="238" rx="12" fill="url(#devScreen)"/>
+  <rect x="630" y="78" width="22" height="5" rx="2.5" fill="#ffffff" opacity="0.85"/>
+  <rect x="716" y="78" width="14" height="5" rx="2.5" fill="#ffffff" opacity="0.85"/>
+  <rect x="636" y="110" width="88" height="44" rx="12" fill="#ffffff" opacity="0.9"/>
+  <rect x="646" y="122" width="40" height="8" rx="4" fill="#077063"/>
+  <rect x="646" y="138" width="62" height="6" rx="3" fill="#077063" opacity="0.4"/>
+  <use href="#iconChat" x="631" y="240" width="28" height="28"/>
+  <use href="#iconMusic" x="666" y="240" width="28" height="28"/>
+  <use href="#iconMap" x="701" y="240" width="28" height="28"/>
+  <rect x="660" y="292" width="40" height="4" rx="2" fill="#ffffff" opacity="0.8"/>
 
-  <!-- connection: picture to the PC, input to the device, over Wi-Fi -->
-  <g fill="none" stroke="#0078D4" stroke-width="4" stroke-linecap="round">
-    <path d="M582 178 a14 14 0 0 1 20 0"/>
-    <path d="M574 170 a25 25 0 0 1 36 0"/>
-    <path d="M566 162 a36 36 0 0 1 52 0"/>
+  <!-- connection: just Wi-Fi -->
+  <g fill="none" stroke="#0078D4" stroke-width="5" stroke-linecap="round">
+    <path d="M523 196 a17 17 0 0 1 24 0"/>
+    <path d="M512 185 a32 32 0 0 1 46 0"/>
+    <path d="M501 174 a47 47 0 0 1 68 0"/>
   </g>
-  <circle cx="592" cy="187" r="4" fill="#0078D4"/>
-  <path d="M684 120 L 512 120" fill="none" stroke="#1FB868" stroke-width="3.5" stroke-linecap="round" marker-end="url(#arrowGreen)"/>
-  <text class="flow" x="598" y="108" text-anchor="middle" style="fill:#14804A">screen</text>
-  <path d="M512 226 L 684 226" fill="none" stroke="#0078D4" stroke-width="3.5" stroke-linecap="round" marker-end="url(#arrowBlue)"/>
-  <text class="flow" x="598" y="250" text-anchor="middle" style="fill:#0067C0">mouse &amp; keys</text>
+  <circle cx="535" cy="207" r="5" fill="#0078D4"/>
 
-  <!-- step badges on the picture -->
-  <g filter="url(#soft)">
-    <circle cx="298" cy="262" r="15" fill="#ffffff"/>
-    <circle cx="340" cy="74" r="15" fill="#ffffff"/>
-    <circle cx="540" cy="200" r="15" fill="#ffffff"/>
-  </g>
-  <text x="298" y="268" class="num" style="fill:#0078D4">1</text>
-  <text x="340" y="80" class="num" style="fill:#107C41">2</text>
-  <text x="540" y="206" class="num" style="fill:#616161">3</text>
+  <!-- what you can do -->
+  <line x1="40" y1="388" x2="760" y2="388" stroke="#e0e0e0" stroke-width="1.5"/>
+  <use href="#iconChat" x="40" y="408" width="30" height="30"/>
+  <text class="title" x="82" y="426">Open from Start</text>
+  <text class="body" x="82" y="452">all your phone apps</text>
 
-  <!-- device labels -->
-  <text class="label" x="280" y="29" text-anchor="middle">Windows PC</text>
-  <text class="label" x="772" y="44" text-anchor="middle">Android phone or tablet</text>
-  <text class="label" x="292" y="426" text-anchor="middle">one mouse and keyboard</text>
+  <use href="#iconMusic" x="290" y="408" width="30" height="30"/>
+  <text class="title" x="332" y="426">Any size</text>
+  <text class="body" x="332" y="452">resize each window freely</text>
 
-  <!-- legend -->
-  <circle cx="70" cy="463" r="14" fill="#0078D4"/><text x="70" y="469" class="num">1</text>
-  <text class="title" x="94" y="458">Click the app icon</text>
-  <text class="body" x="94" y="482">it finds the device by itself</text>
-
-  <circle cx="380" cy="463" r="14" fill="#30DD81"/><text x="380" y="469" class="num" style="fill:#0b3d22">2</text>
-  <text class="title" x="404" y="458">See the device on the PC</text>
-  <text class="body" x="404" y="482">in its own window, over Wi-Fi</text>
-
-  <circle cx="680" cy="463" r="14" fill="#616161"/><text x="680" y="469" class="num">3</text>
-  <text class="title" x="704" y="458">Use it from the PC</text>
-  <text class="body" x="704" y="482">with mouse and keyboard</text>
+  <use href="#iconMap" x="534" y="408" width="30" height="30"/>
+  <text class="title" x="576" y="426">Several at once</text>
+  <text class="body" x="576" y="452">your phone stays usable</text>
 </svg>

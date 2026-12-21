@@ -1,4 +1,4 @@
-// adb, scrcpy und Geraetesuche fuer die Handy-Apps von Screen Mirror for Android
+// adb, scrcpy und Geraetesuche fuer Phonecast in Screen Mirror for Android
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,7 +19,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WinNative;
 
-[assembly: AssemblyTitle("Screen Mirror for Android - Phone Apps")]
+[assembly: AssemblyTitle("Phonecast")]
 [assembly: AssemblyVersion("2.0.0.0")]
 [assembly: AssemblyFileVersion("2.0.0.0")]
 [assembly: AssemblyProduct("Screen Mirror for Android")]
@@ -30,7 +30,7 @@ sealed class AppInfo { public string Name, Package, Version = ""; public bool Sy
 static class Tools
 {
     public static readonly string Dir = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "scrcpy");
-    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmfaHandyApps");
+    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Phonecast");
     static readonly object logLock = new object();
 
     public static void Log(string s)
@@ -141,7 +141,7 @@ sealed class Device
         }
         return null;
     }
-    // zuletzt funktionierende Adresse, auch ueber einen Neustart von Handy-Apps hinweg
+    // zuletzt funktionierende Adresse, auch ueber einen Neustart von Phonecast hinweg
     static readonly string foundFile = Path.Combine(Tools.Data, "adresse.txt");
     static string found = File.Exists(foundFile) ? File.ReadAllText(foundFile).Trim() : null;
     static DateTime lastScan = DateTime.MinValue;

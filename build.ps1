@@ -1,4 +1,4 @@
-# Baut Screen Mirror for Android: Native-DLL, Starter, Handy-Apps, Setup.exe und das ZIP in ..\publish.
+# Baut Screen Mirror for Android: Native-DLL, Starter, Phonecast, Setup.exe und das ZIP in ..\publish.
 # Benoetigt nur Windows (C#-Compiler von .NET Framework 4.x ist enthalten), keinen Download.
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = 'Stop'
@@ -29,14 +29,14 @@ Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" /r:System.Wi
 Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" /r:System.Management.dll /r:System.Core.dll `
     "/out:$release\Setup.exe" (Join-Path $src 'installer\Setup.cs') (Join-Path $src 'shared\Native.cs')
 
-# 3b. Handy-Apps (WPF): eigenes Programm im Unterordner phone-apps, mit eigenem scrcpy 5.1. Dessen Server bekommt einen
+# 3b. Phonecast (WPF): eigenes Programm im Unterordner phonecast, mit eigenem scrcpy 5.1. Dessen Server bekommt einen
 #     zusaetzlichen Android-Schalter, damit die Handy-App am PC dem Handy weder Fokus noch Bildschirmtastatur wegnimmt.
-$phone = Join-Path $src 'phone-apps'; $phoneOut = Join-Path $appOut 'phone-apps'
+$phone = Join-Path $src 'phonecast'; $phoneOut = Join-Path $appOut 'phonecast'
 New-Item -ItemType Directory -Force (Join-Path $phoneOut 'scrcpy') | Out-Null
 $fw = Split-Path $csc; $wpf = Join-Path $fw 'WPF'
 Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" `
     "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$fw\System.Xaml.dll" /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
-    "/out:$phoneOut\HandyApps.exe" (Get-ChildItem $phone -Filter *.cs | ForEach-Object FullName)
+    "/out:$phoneOut\Phonecast.exe" (Get-ChildItem $phone -Filter *.cs | ForEach-Object FullName)
 Copy-Item (Join-Path $phone 'icons.dex') $phoneOut
 Copy-Item (Join-Path $src 'third_party\scrcpy-5.1\*') (Join-Path $phoneOut 'scrcpy') -Exclude 'scrcpy-server'
 Copy-Item (Join-Path $src 'third_party\scrcpy\adb*'), (Join-Path $src 'third_party\scrcpy\AdbWin*') (Join-Path $phoneOut 'scrcpy')      # adb: dieselbe Datei wie fuer Screen Mirror

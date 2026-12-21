@@ -1,4 +1,4 @@
-// "Handy-Apps am PC" in Screen Mirror for Android - nach dem Vorbild "Cast My Apps" der Googlebooks:
+// Phonecast - Handy-Apps am PC - in Screen Mirror for Android - nach dem Vorbild "Cast My Apps" der Googlebooks:
 // Jede Handy-App bekommt einen Eintrag im Startmenue (Startmenue.cs) -> die App laeuft auf dem Handy und erscheint hier in einem eigenen Fenster.
 // Das Bild kommt von scrcpy 5.1 (eigener virtueller Bildschirm). Der Fensterrahmen ist ein eigenes Fenster direkt darunter. Das Handy bleibt gesperrt.
 using System;
@@ -800,7 +800,7 @@ sealed class Toast : Window
     public Toast()
     {
         WindowStyle = WindowStyle.SingleBorderWindow; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true; ShowActivated = false; UseLayoutRounding = true;
-        SizeToContent = SizeToContent.Height; Width = 364; FontFamily = Look.Font; Foreground = Look.Text; Background = Brushes.Transparent; Title = Lang.T("Handy-Apps", "Phone apps");
+        SizeToContent = SizeToContent.Height; Width = 364; FontFamily = Look.Font; Foreground = Look.Text; Background = Brushes.Transparent; Title = "Phonecast";
         SourceInitialized += delegate
         {
             IntPtr h = new WindowInteropHelper(this).Handle; Win.SetWindowLong(h, -16, Win.GetWindowLong(h, -16) & ~0x80000); Win.SetWindowLong(h, -20, Win.GetWindowLong(h, -20) | 0x80);      // ohne Knoepfe, nicht in Alt+Tab
@@ -887,7 +887,7 @@ sealed class Hub
                 }
                 foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
                 list = tell || (DateTime.UtcNow - listed).TotalMinutes > 10; UpdateAudio(); Tell();
-                if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Deine Handy-Apps findest du im Startmenü.", "You'll find your phone apps in the Start menu."), Icons.Phone(), null, null, false);
+                if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Deine Phonecast-Apps findest du im Startmenü.", "You'll find your Phonecast apps in the Start menu."), Icons.Phone(), null, null, false);
                 if (!list) { connecting = false; StartCheck(); }
             });
             if (!list) return;
@@ -1017,11 +1017,12 @@ static class Program
     static int Main(string[] args)
     {
         AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges", false);      // Fenster beim Wechsel auf einen Monitor mit anderer Skalierung neu berechnen (ohne Zielversion im Programm sonst aus)
+        try { string was = Path.Combine(Path.GetDirectoryName(Tools.Data), "SmfaHandyApps"); if (Directory.Exists(was) && !Directory.Exists(Tools.Data)) Directory.Move(was, Tools.Data); } catch { }      // bis 2.0.0 hiess der Datenordner so
         Directory.CreateDirectory(Tools.Data); bool first, stop = args.Contains("/quit"); string package = Handover.Package(args); var mutex = new Mutex(true, @"Local\SmfaHandyApps", out first);
         var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SmfaHandyAppsToggle"); var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SmfaHandyAppsQuit");
         if (!first)
         {   // laeuft schon: App weiterreichen oder kurz den Verbindungsstatus zeigen
-            foreach (Process p in Process.GetProcessesByName("HandyApps")) AllowSetForegroundWindow(p.Id);
+            foreach (Process p in Process.GetProcessesByName("Phonecast")) AllowSetForegroundWindow(p.Id);
             if (package != null) return Handover.Send(package) ? 0 : 1;
             (stop ? quit : toggle).Set(); return 0;
         }
@@ -1045,11 +1046,11 @@ static class Program
         menu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { status, new System.Windows.Forms.ToolStripSeparator(), sound, again, new System.Windows.Forms.ToolStripSeparator(), bye });
         // Telefon im Infobereich: weiss bzw. schwarz mit Verbindung, grau ohne; jeder Klick oeffnet das Menue
         bool dark = TaskbarDark(); var iconOn = Icons.Tray(dark, true); var iconOff = Icons.Tray(dark, false);
-        var tray = new System.Windows.Forms.NotifyIcon { Icon = iconOff, Text = Lang.T("Handy-Apps", "Phone apps"), Visible = true, ContextMenuStrip = menu };
+        var tray = new System.Windows.Forms.NotifyIcon { Icon = iconOff, Text = "Phonecast", Visible = true, ContextMenuStrip = menu };
         var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
         tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
-        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Deine Handy-Apps findest du im Startmenü.", "You'll find your phone apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, false); };
-        hub.Changed = delegate { status.Text = hub.State; tray.Icon = hub.Connected ? iconOn : iconOff; string t = Lang.T("Handy-Apps: ", "Phone apps: ") + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
+        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Deine Phonecast-Apps findest du im Startmenü.", "You'll find your Phonecast apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, false); };
+        hub.Changed = delegate { status.Text = hub.State; tray.Icon = hub.Connected ? iconOn : iconOff; string t = "Phonecast: " + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
         hub.Changed();
         new Thread(delegate () { while (true) { int i = WaitHandle.WaitAny(new WaitHandle[] { toggle, quit }); app.Dispatcher.BeginInvoke((Action)delegate { if (i == 0) showState(); else hub.Quit(); }); } }) { IsBackground = true }.Start();
         Handover.Listen(delegate (string p) { app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(p); }); }); if (package != null) app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(package); });

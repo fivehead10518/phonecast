@@ -1,4 +1,4 @@
-// Handy-Apps als Eintraege unter "Alle Apps": je App eine Verknuepfung mit eigenem Symbol und eigener Windows-Kennung,
+// Phonecast: Handy-Apps als Eintraege unter "Alle Apps": je App eine Verknuepfung mit eigenem Symbol und eigener Windows-Kennung,
 // damit sie sich an Start und Taskleiste anheften lassen und das offene Fenster zur Anheftung gehoert.
 using System;
 using System.Collections.Generic;
@@ -69,7 +69,7 @@ static class Entries
     static readonly string Programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs), Common = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
     // nur die fest eingerichtete Version traegt sich ein, nicht ein Probelauf aus einem anderen Ordner
     static readonly string ProgramsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
-    static readonly bool Installed = new[] { Path.Combine(ProgramsDir, "ScreenMirrorForAndroid", "phone-apps"), Path.Combine(ProgramsDir, "HandyApps") }
+    static readonly bool Installed = new[] { Path.Combine(ProgramsDir, "ScreenMirrorForAndroid", "phonecast"), Path.Combine(ProgramsDir, "HandyApps") }
         .Any(d => string.Equals(Path.GetDirectoryName(Exe), d, StringComparison.OrdinalIgnoreCase));
     static int run;
 
@@ -88,7 +88,7 @@ static class Entries
     // Geloescht und ueberschrieben wird nur, was nachweislich auf dieses Programm zeigt
     static bool Ours(string lnk)
     {
-        try { return Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(lnk)).Replace("\0", "").IndexOf("HandyApps.exe", StringComparison.OrdinalIgnoreCase) >= 0; } catch { return false; }
+        try { string s = Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(lnk)).Replace("\0", ""); return s.IndexOf("Phonecast.exe", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("HandyApps.exe", StringComparison.OrdinalIgnoreCase) >= 0; } catch { return false; }
     }
     static void Delete(string file) { string p = Path.Combine(Programs, file); if (File.Exists(p) && Ours(p)) File.Delete(p); }
 
@@ -125,7 +125,7 @@ static class Entries
                 if (f != null)
                 {
                     string ico = AppIcons.Make(a), line = a.Package + "\t" + ico + "\t" + Exe, p = Path.Combine(Programs, f), was;
-                    if (!File.Exists(p) || !old.TryGetValue(f, out was) || was != line) { AppModel.CreateShortcut(p, Exe, ArgOf(a), Path.GetDirectoryName(Exe), ico, Lang.T("App auf dem Handy", "App on your phone"), IdOf(a)); made++; }
+                    if (!File.Exists(p) || !old.TryGetValue(f, out was) || was != line) { AppModel.CreateShortcut(p, Exe, ArgOf(a), Path.GetDirectoryName(Exe), ico, Lang.T("Phonecast: App auf dem Handy", "Phonecast: app on your phone"), IdOf(a)); made++; }
                     now[f] = line; if (made % 10 == 1) { var all = new Dictionary<string, string>(old, StringComparer.OrdinalIgnoreCase); foreach (var e in now) all[e.Key] = e.Value; Write(all); }      // bei einem Abbruch bleibt bekannt, was uns gehoert
                 }
             }
