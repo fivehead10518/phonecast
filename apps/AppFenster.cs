@@ -1215,23 +1215,26 @@ sealed class Hub
     public void Quit() { Check.Abort(); Sound = false; UpdateAudio(); foreach (CastWindow w in casts.ToArray()) w.Stop(); Application.Current.Shutdown(); }
 }
 
-sealed class FluentMenu : System.Windows.Forms.ToolStripProfessionalRenderer
-{
-    static readonly System.Drawing.Color Back = Look.Dark ? System.Drawing.Color.FromArgb(44, 44, 44) : System.Drawing.Color.FromArgb(249, 249, 249), Over = Look.Dark ? System.Drawing.Color.FromArgb(56, 56, 56) : System.Drawing.Color.FromArgb(240, 240, 240), Line = Look.Dark ? System.Drawing.Color.FromArgb(62, 62, 62) : System.Drawing.Color.FromArgb(229, 229, 229), Fore = Look.Dark ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(26, 26, 26);
-    protected override void OnRenderToolStripBackground(System.Windows.Forms.ToolStripRenderEventArgs e) { e.Graphics.Clear(Back); }
-    protected override void OnRenderToolStripBorder(System.Windows.Forms.ToolStripRenderEventArgs e) { }
-    protected override void OnRenderImageMargin(System.Windows.Forms.ToolStripRenderEventArgs e) { }
-    protected override void OnRenderSeparator(System.Windows.Forms.ToolStripSeparatorRenderEventArgs e) { using (var p = new System.Drawing.Pen(Line)) e.Graphics.DrawLine(p, 0, e.Item.Height / 2, e.Item.Width, e.Item.Height / 2); }
-    protected override void OnRenderMenuItemBackground(System.Windows.Forms.ToolStripItemRenderEventArgs e) { if (e.Item.Selected) using (var b = new System.Drawing.SolidBrush(Over)) e.Graphics.FillRectangle(b, 4, 0, e.Item.Width - 8, e.Item.Height); }
-    protected override void OnRenderItemText(System.Windows.Forms.ToolStripItemTextRenderEventArgs e) { e.TextColor = Fore; base.OnRenderItemText(e); }
-    protected override void OnRenderItemCheck(System.Windows.Forms.ToolStripItemImageRenderEventArgs e) { using (var f = new System.Drawing.Font("Segoe Fluent Icons", 9)) System.Windows.Forms.TextRenderer.DrawText(e.Graphics, "\uE73E", f, e.ImageRectangle, Fore); }
-}
 static class Program
 {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     static bool TaskbarDark()
     {
         using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) { object v = k == null ? null : k.GetValue("SystemUsesLightTheme"); return v is int && (int)v == 0; }
+    }
+    // Menues hell oder dunkel wie die Windows-eigenen Menues im Infobereich (Einstellung "Windows-Modus").
+    // Win32-Menues folgen dem dunklen Modus nur, wenn das Programm es erlaubt (uxtheme, ab Windows 10 1903).
+    [DllImport("uxtheme.dll", EntryPoint = "#135")] static extern int SetPreferredAppMode(int mode);
+    [DllImport("uxtheme.dll", EntryPoint = "#136")] static extern void FlushMenuThemes();
+    static void ApplyMenuTheme()
+    {
+        try
+        {
+            int build; object b = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", "0");
+            if (!int.TryParse(b as string, out build) || build < 18362) return;
+            SetPreferredAppMode(TaskbarDark() ? 2 : 0); FlushMenuThemes();        // 2 = dunkel, 0 = Standard (hell)
+        }
+        catch { }
     }
     [STAThread]
     static int Main(string[] args)
@@ -1255,25 +1258,24 @@ static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.DispatcherUnhandledException += delegate (object o, DispatcherUnhandledExceptionEventArgs e) { Tools.Log("FEHLER " + e.Exception); e.Handled = true; };
         var hub = new Hub(); var toast = new Toast(); hub.Note = toast;
-        // Bedienung ueber ein Symbol im Infobereich
-        var menu = new System.Windows.Forms.ContextMenuStrip { Renderer = new FluentMenu(), Font = new System.Drawing.Font("Segoe UI Variable Text", 10.5f), ShowImageMargin = false, ShowCheckMargin = true, Padding = new System.Windows.Forms.Padding(4) };
-        menu.HandleCreated += delegate { int v = 2; Win.DwmSetWindowAttribute(menu.Handle, 33, ref v, 4); };
-        var status = new System.Windows.Forms.ToolStripMenuItem(hub.State) { Enabled = false };
-        var sound = new System.Windows.Forms.ToolStripMenuItem(Lang.T("Ton des Handys am PC", "Phone sound on this PC")) { CheckOnClick = true }; sound.Click += delegate { hub.Sound = sound.Checked; hub.UpdateAudio(); };
-        var again = new System.Windows.Forms.ToolStripMenuItem(Lang.T("Neu verbinden", "Reconnect")); again.Click += delegate { hub.Connect(true); };
-        var bye = new System.Windows.Forms.ToolStripMenuItem(Lang.T("Beenden", "Quit")); bye.Click += delegate { hub.Quit(); };
-        foreach (var i in new[] { status, sound, again, bye }) i.Padding = new System.Windows.Forms.Padding(0, 6, 8, 6);
-        menu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { status, new System.Windows.Forms.ToolStripSeparator(), sound, again, new System.Windows.Forms.ToolStripSeparator(), bye });
+        // Bedienung ueber ein Symbol im Infobereich. Echtes Windows-Menue (Win32, ueber ContextMenu) statt eines nachgezeichneten:
+        // Schrift, Groesse, Abstaende, runde Ecken und Hervorhebung kommen von Windows selbst.
+        var status = new System.Windows.Forms.MenuItem(hub.State) { Enabled = false };
+        var sound = new System.Windows.Forms.MenuItem(Lang.T("Ton des Handys am PC", "Phone sound on this PC")); sound.Click += delegate { sound.Checked = !sound.Checked; hub.Sound = sound.Checked; hub.UpdateAudio(); };
+        var again = new System.Windows.Forms.MenuItem(Lang.T("Neu verbinden", "Reconnect"), delegate { hub.Connect(true); });
+        var bye = new System.Windows.Forms.MenuItem(Lang.T("Beenden", "Quit"), delegate { hub.Quit(); });
+        var menu = new System.Windows.Forms.ContextMenu(new[] { status, new System.Windows.Forms.MenuItem("-"), sound, again, new System.Windows.Forms.MenuItem("-"), bye });
+        ApplyMenuTheme();
         // Telefon im Infobereich: weiss bzw. schwarz mit Verbindung, grau ohne, passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
         var onDark = new[] { Icons.Tray(true, false), Icons.Tray(true, true) }; var onLight = new[] { Icons.Tray(false, false), Icons.Tray(false, true) };
         Func<System.Drawing.Icon> icon = delegate { return (TaskbarDark() ? onDark : onLight)[hub.Connected ? 1 : 0]; };
-        var tray = new System.Windows.Forms.NotifyIcon { Icon = icon(), Text = "Phonecast", Visible = true, ContextMenuStrip = menu };
+        var tray = new System.Windows.Forms.NotifyIcon { Icon = icon(), Text = "Phonecast", Visible = true, ContextMenu = menu };
         var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
         tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
         Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, 5); };
         hub.Changed = delegate { status.Text = hub.State; tray.Icon = icon(); string t = "Phonecast: " + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
         hub.Changed();
-        Microsoft.Win32.UserPreferenceChangedEventHandler theme = delegate { app.Dispatcher.BeginInvoke((Action)delegate { tray.Icon = icon(); }); };
+        Microsoft.Win32.UserPreferenceChangedEventHandler theme = delegate { app.Dispatcher.BeginInvoke((Action)delegate { tray.Icon = icon(); ApplyMenuTheme(); }); };
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += theme;
         new Thread(delegate () { while (true) { int i = WaitHandle.WaitAny(new WaitHandle[] { toggle, quit }); app.Dispatcher.BeginInvoke((Action)delegate { if (i == 0) showState(); else hub.Quit(); }); } }) { IsBackground = true }.Start();
         Handover.Listen(delegate (string p) { app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(p); }); }); if (package != null) app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(package); });
