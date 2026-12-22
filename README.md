@@ -92,7 +92,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
-| 2.0.3 | 2026-12-22 | The phone comes first: open an app on the phone and its PC window blurs and waits, then continues where you left off; an app in use on the phone is no longer taken away when you open it on the PC |
+| [2.0.3](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.3) | 2026-12-22 | The phone comes first: open an app on the phone and its PC window blurs and waits, then continues where you left off; an app in use on the phone is no longer taken away when you open it on the PC |
 | [2.0.2](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.2) | 2026-12-22 | Reconnects within seconds after Wi-Fi drops, and "Try again" always starts a new search; app windows respect each app's size limits and resize smoothly without black bars; native Windows notifications; the notification-area icon follows light and dark mode |
 | [2.0.1](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.1) | 2026-12-21 | New name: **Phonecast** (program, folders, Start menu); settings, paired phone and window places are kept |
 | [2.0.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.0) | 2026-12-21 | Every phone app in the Start menu, each in its own window |
