@@ -703,8 +703,12 @@ sealed class CastWindow : Window
     // Ist die App auf dem Handy-Bildschirm zu sehen? 1 ja, 0 nein, -1 keine Antwort. task: ihre Aufgabe, falls es sie dort (auch im Hintergrund) gibt
     public static int OnPhone(Device dv, string pkg, string[] ids, out string task, out bool asleep)
     {
-        task = ""; asleep = false; string r = Tools.Adb("-s " + dv.Target + " shell \"dumpsys activity activities | sed -n '/^Display #0 /,/^Display #/p' | grep -E '^ +. Task.*visible=|topResumedActivity='; dumpsys power | grep -A1 'powerGroupId: 0'; echo @@E\"", 4000);
-        if (!r.Contains("@@E") || !r.Contains("Task{")) return -1; Match on = Regex.Match(r, @"current wakefulness: (\d)"); asleep = on.Success && on.Groups[1].Value != "1";
+        return OnPhone(Tools.Adb("-s " + dv.Target + " shell \"" + PhoneQuery + "; echo @@E\"", 4000), pkg, ids, out task, out asleep);
+    }
+    const string PhoneQuery = "dumpsys activity activities | sed -n '/^Display #0 /,/^Display #/p' | grep -E '^ +. Task.*visible=|topResumedActivity='; dumpsys power | grep -A1 'powerGroupId: 0'";
+    static int OnPhone(string r, string pkg, string[] ids, out string task, out bool asleep)
+    {
+        task = ""; asleep = false; if (!r.Contains("@@E") || !r.Contains("Task{")) return -1; Match on = Regex.Match(r, @"current wakefulness: (\d)"); asleep = on.Success && on.Groups[1].Value != "1";
         Match top = Regex.Match(r, @"topResumedActivity=ActivityRecord\{\S+ u\d+ " + Regex.Escape(pkg) + @"/\S+ t(\d+)"); string p = Regex.Escape(pkg);
         foreach (Match m in Regex.Matches(r, @"Task\{\S+ #(\d+) ([^\n]*)"))
         {
@@ -927,7 +931,7 @@ sealed class CastWindow : Window
             {
                 // scheint der Bildschirm leer, prueft das Handy nach 0,12 s noch einmal: manche Apps wechseln beim Start die Seite
                 string r = Tools.Adb("-s " + device.Target + " shell \"" + TaskQuery(d) + " | grep -q ' visible=true' || sleep 0.12; " + TaskQuery(d) + "; echo @@W; " +
-                    "dumpsys window windows | grep -E '^  Window #|mDisplayId=|^ +fl='; echo @@P; dumpsys power | grep -E 'powerGroupId: [0-9]+|current wakefulness: '; echo @@T; dumpsys trust | grep -m1 -o 'deviceLocked=[01]'; echo @@E\"", 4000);
+                    "dumpsys window windows | grep -E '^  Window #|mDisplayId=|^ +fl='; echo @@P; dumpsys power | grep -E 'powerGroupId: [0-9]+|current wakefulness: '; echo @@T; dumpsys trust | grep -m1 -o 'deviceLocked=[01]'; echo @@H; " + PhoneQuery + "; echo @@E\"", 4000);
                 if (mine != gen) return;
                 if (!r.Contains("@@E"))
                 {   // faellt das WLAN lautlos aus, merkt scrcpy es erst spaet: hier zaehlt die ausbleibende Antwort
@@ -935,12 +939,13 @@ sealed class CastWindow : Window
                     return;
                 }
                 misses = 0;
-                string[] part = r.Split(new[] { "@@W", "@@P", "@@T" }, StringSplitOptions.None); if (part.Length < 4) return;
+                string[] part = r.Split(new[] { "@@W", "@@P", "@@T", "@@H" }, StringSplitOptions.None); if (part.Length < 5) return;
                 string[] tasks = TaskIds(part[0]); bool shown = Regex.IsMatch(part[0], @"Task\{[^\n]* visible=true");      // beendete Apps haengen noch kurz unsichtbar in der Liste
-                int phone = 0; string task = ""; bool asleep = false;
+                // Ist die App am Handy zu sehen? Auch wenn sie hier bleibt: ueber eine Benachrichtigung oder Verknuepfung geoeffnet, legt Android dort eine zweite Ansicht an
+                string task; bool asleep; int phone = OnPhone(part[4], pkg, ids, out task, out asleep); if (phone < 0) return;
                 if (!shown && (had || was))
                 {   // leer: am Handy geoeffnet oder beendet? Mitten im Wechsel ist die App kurz nirgends zu sehen
-                    phone = OnPhone(dv, pkg, ids, out task, out asleep); if (phone == 0 && task != "" && !was) { Thread.Sleep(400); phone = OnPhone(dv, pkg, ids, out task, out asleep); }
+                    if (phone == 0 && task != "" && !was) { Thread.Sleep(400); phone = OnPhone(dv, pkg, ids, out task, out asleep); }
                     if (phone < 0 || mine != gen) return;
                 }
                 Match top = Regex.Match(part[0], @"topResumedActivity=ActivityRecord\{\S+ u\d+ ([\w.]+)/([\w.$]+)");
@@ -962,9 +967,15 @@ sealed class CastWindow : Window
                 Dispatcher.BeginInvoke((Action)delegate
                 {
                     if (!live || mine != gen || was != away) return; if (tasks.Length > 0) tasksNow = tasks;
+                    if (away && phone > 0) { awayTask = task; goneAt = broughtAt = DateTime.MinValue; brought = 0; return; }
+                    if (!away && shown && seen && phone > 0) { Tools.Log("zweite Ansicht am Handy"); Early(task); return; }
+                    if (away && shown && broughtAt == DateTime.MinValue)
+                    {   // die eigene Ansicht war die ganze Zeit hier: nur wieder zeigen, nicht mitten im Seitenwechsel am Handy
+                        if (goneAt == DateTime.MinValue) { goneAt = DateTime.UtcNow; Later(2050); return; }
+                        if ((DateTime.UtcNow - goneAt).TotalSeconds < 2) return;
+                    }
                     if (away && !shown)
                     {
-                        if (phone > 0) { awayTask = task; goneAt = broughtAt = DateTime.MinValue; brought = 0; return; }
                         if (goneAt == DateTime.MinValue) { goneAt = DateTime.UtcNow; Later(2050); return; }
                         if (asleep && !UsedSince(goneAt)) return;      // Handy aus: erst, wenn wieder jemand am PC ist
                         if ((DateTime.UtcNow - goneAt).TotalSeconds < 2 || (DateTime.UtcNow - broughtAt).TotalSeconds < 4) return;
