@@ -33,9 +33,10 @@ Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" /r:System.Ma
 #     zusaetzlichen Android-Schalter, damit die Handy-App am PC dem Handy weder Fokus noch Bildschirmtastatur wegnimmt.
 $phone = Join-Path $src 'apps'; $phoneOut = Join-Path $appOut 'apps'
 New-Item -ItemType Directory -Force (Join-Path $phoneOut 'scrcpy') | Out-Null
-$fw = Split-Path $csc; $wpf = Join-Path $fw 'WPF'
+$fw = Split-Path $csc; $wpf = Join-Path $fw 'WPF'; $meta = Join-Path $env:WINDIR 'System32\WinMetadata'      # Windows-Benachrichtigungen
 Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" `
     "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$fw\System.Xaml.dll" /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    "/r:$fw\System.Runtime.dll" "/r:$fw\System.Runtime.InteropServices.WindowsRuntime.dll" "/r:$fw\System.Runtime.WindowsRuntime.dll" "/r:$meta\Windows.Foundation.winmd" "/r:$meta\Windows.Data.winmd" "/r:$meta\Windows.UI.winmd" `
     "/out:$phoneOut\PhonecastApps.exe" (Get-ChildItem $phone -Filter *.cs | ForEach-Object FullName)
 Copy-Item (Join-Path $phone 'icons.dex') $phoneOut
 Copy-Item (Join-Path $src 'third_party\scrcpy-5.1\*') (Join-Path $phoneOut 'scrcpy') -Exclude 'scrcpy-server'

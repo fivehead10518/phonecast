@@ -21,6 +21,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using Windows.UI.Notifications;
 using WinNative;
 
 // ---------------------------------------------------------------- Fluent-Design: Farben, Schrift und Material von Windows 11
@@ -43,22 +44,13 @@ static class Look
         }
         catch { return C("#FF60CDFF", "#FF005FB8"); }
     }
-    // Material hinter dem Fenster: 2 = Mica (App-Fenster), 1 = keins (Ausklapper, siehe Acrylic); dazu runde Ecken und Schatten von Windows
+    // Material hinter dem Fenster: 2 = Mica (App-Fenster), 1 = keins; dazu runde Ecken und Schatten von Windows
     [StructLayout(LayoutKind.Sequential)] public struct Margins { public int L, R, T, B; }
     [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
     public static void Backdrop(Window w, int kind, Margins m)
     {
         IntPtr h = new WindowInteropHelper(w).Handle; HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent; w.Background = Brushes.Transparent;
         int dark = Dark ? 1 : 0, round = 2; Win.DwmSetWindowAttribute(h, 20, ref dark, 4); Win.DwmSetWindowAttribute(h, 33, ref round, 4); DwmExtendFrameIntoClientArea(h, ref m); Win.DwmSetWindowAttribute(h, 38, ref kind, 4);
-    }
-    // Acryl mit der Fluent-Toenung fuer Ausklapper. Das Windows-eigene Acryl (Art 3) kam hier nur als graue Flaeche an.
-    [StructLayout(LayoutKind.Sequential)] struct Accent_ { public int State, Flags; public uint Color; public int Anim; }
-    [StructLayout(LayoutKind.Sequential)] struct AttrData { public int Attr; public IntPtr Data; public int Size; }
-    [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref AttrData d);
-    public static void Acrylic(IntPtr h)
-    {
-        var a = new Accent_ { State = 4, Flags = 2, Color = Dark ? 0xC02C2C2C : 0xC0FCFCFC }; IntPtr p = Marshal.AllocHGlobal(16); Marshal.StructureToPtr(a, p, false);
-        var d = new AttrData { Attr = 19, Data = p, Size = 16 }; SetWindowCompositionAttribute(h, ref d); Marshal.FreeHGlobal(p);
     }
     // Material hinter dem ganzen Fenster: beim Ziehen ist der neue Streifen am Rand durchsichtig, bis WPF ihn gezeichnet hat. Ohne Material dahinter waere er so lange schwarz.
     public static readonly Margins Whole = new Margins { L = -1, T = -1, R = -1, B = -1 };
@@ -131,8 +123,6 @@ static class Icons
         dc.DrawGeometry(fill, null, body); dc.DrawGeometry(cut, null, bar);
     }
     // Telefon in der Akzentfarbe, fuer Meldungen
-    static ImageSource phone;
-    public static ImageSource Phone() { return phone ?? (phone = Draw(delegate (DrawingContext dc) { Phone(dc, new Rect(38, 12, 68, 120), Look.Accent, Look.Page); })); }
     public static System.Drawing.Icon Tray(bool darkBar, bool on)
     {
         var f = (Brush)new BrushConverter().ConvertFromString(!on ? (darkBar ? "#8A8A8A" : "#767676") : darkBar ? "#FFFFFF" : "#1A1A1A");
@@ -248,7 +238,10 @@ sealed class CastWindow : Window
         var inner = new Grid(); splash.VerticalAlignment = VerticalAlignment.Center; splash.HorizontalAlignment = HorizontalAlignment.Center;
         RenderOptions.SetBitmapScalingMode(splash, BitmapScalingMode.HighQuality); RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         veil = new Image { Stretch = Stretch.Fill, Visibility = Visibility.Collapsed }; soft = new Image { Stretch = Stretch.Fill, Opacity = 0 }; foreach (var i in new[] { veil, soft }) RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.Linear); tint = new Border { Background = Look.Page, Opacity = 0 };
-        inner.ClipToBounds = true; inner.Children.Add(veil); inner.Children.Add(soft); inner.Children.Add(tint); inner.Children.Add(splash); inner.Children.Add(card); fade.Tick += delegate { Fade(); };
+        inner.ClipToBounds = true; inner.Children.Add(veil); inner.Children.Add(soft); inner.Children.Add(tint); inner.Children.Add(splash);
+        var wait = Look.Label(Lang.T("Das Handy schickt noch kein Bild. Bleibt es dabei: Handy kurz entsperren.", "Your phone isn't sending a picture yet. If this persists, unlock it briefly."), 14, 20, Look.Font, FontWeights.Normal, Look.Text); wait.TextAlignment = TextAlignment.Center; wait.TextWrapping = TextWrapping.Wrap;
+        late = new Border { Child = wait, Background = Look.Page, CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(16, 200, 16, 0), MaxWidth = 320, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
+        inner.Children.Add(late); inner.Children.Add(card); fade.Tick += delegate { Fade(); };
         host = new Border { Background = Look.Page, Child = inner };
         var all = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); all.Children.Add(bar); all.Children.Add(host); Content = all;
 
@@ -442,7 +435,7 @@ sealed class CastWindow : Window
     int shapeW, shapeH, shapeC;
     void Place()
     {
-        if (IsLoaded && frame != IntPtr.Zero && WindowState == WindowState.Normal && !IsIconic(frame)) { Win.RECT q; Win.GetWindowRect(frame, out q); if (!IsWindowArranged(frame) && q.L > -30000 && q.T > -30000) normal = q;      /* nie die versteckte Lage eines minimierten Fensters merken */ chromeW = 2 * Inset(); chromeH = Px(Bar) + Inset(); }      // Rahmen um das Bild; nicht aus Area() messen, die haengt beim Skalieren kurz nach
+        if (IsLoaded && frame != IntPtr.Zero && WindowState == WindowState.Normal && !IsIconic(frame) && !IsZoomed(frame)) { Win.RECT q; Win.GetWindowRect(frame, out q); if (!IsWindowArranged(frame) && q.L > -30000 && q.T > -30000) normal = q;      /* nie die versteckte Lage eines minimierten Fensters merken */ chromeW = 2 * Inset(); chromeH = Px(Bar) + Inset(); }      // Rahmen um das Bild; nicht aus Area() messen, die haengt beim Skalieren kurz nach
         if (!live || WindowState == WindowState.Minimized || !IsLoaded) return;
         zoomNow = Zoom(); int ww, wh; Wanted(out ww, out wh); if (ww != sentW || wh != sentH) { resize.Stop(); resize.Start(); }
         if (restricted) { veilW = 0; return; }
@@ -459,7 +452,7 @@ sealed class CastWindow : Window
     }
     // Groessenwechsel: Bis das Handy in der neuen Groesse gezeichnet hat, liegt das letzte Bild weich unscharf im Fenster, in der Mitte das App-Symbol.
     // Weichgezeichnet wird nur einmal je Aufnahme: ein BlurEffect rechnete bei jedem Schritt neu, das Fenster folgte der Maus dann nur halb so oft wie ein normales.
-    readonly Image veil, soft; readonly Border tint; BitmapSource sharpNow, softNow; bool early, edge;
+    readonly Image veil, soft; readonly Border tint, late; BitmapSource sharpNow, softNow; bool early, edge;
     readonly DispatcherTimer fade = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
     int veilW, veilH; bool covered, dragging, sizing, held; double alpha = 1; volatile int texW, texH; DateTime changed, texAt; Stopwatch step = new Stopwatch();
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
@@ -474,7 +467,7 @@ sealed class CastWindow : Window
         Soften(1, .45, 160); step.Restart(); fade.Start();
     }
     void Forget() { early = false; sharpNow = softNow = null; }
-    void Clear() { veil.Source = soft.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
+    void Clear() { late.Visibility = Visibility.Collapsed; veil.Source = soft.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
     void Soften(double blurred, double shade, int ms)
     {
         var t = new Duration(TimeSpan.FromMilliseconds(ms)); var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -538,6 +531,12 @@ sealed class CastWindow : Window
                 bool okW = Math.Abs(texW - sentW) <= 18, okH = Math.Abs(texH - sentH) <= 18; if (okW != okH && (okW ? texH < sentH : texW < sentW)) Limited(Math.Max(texW, texH) & ~15);
             }
             if (dragging || !(fits && idle > 450 && (now - texAt).TotalMilliseconds > 300) && idle < 4500) return;      // die App braucht nach dem Wechsel noch einen Moment zum Neuzeichnen
+            if (!fits && link != null && (link.Empty || link.SizeAt < sized && idle < 10000))
+            {   // bei gesperrtem Handy bleibt das Bild nach einem Wechsel oft sekundenlang aus: weiter verdecken, sonst waere das alte Bild auf die neue Groesse verzerrt
+                if (late.Visibility != Visibility.Visible) { late.Visibility = Visibility.Visible; Tools.Log("noch kein Bild in neuer Groesse: bleibt verdeckt"); }
+                return;
+            }
+            late.Visibility = Visibility.Collapsed;
             covered = false; Tools.Log("neue Groesse da nach " + (int)idle + " ms" + (fits ? "" : " (Wartezeit abgelaufen)"));
         }
         alpha = Math.Min(1, alpha + dt / 200); SetLayeredWindowAttributes(stream, 0, (byte)Math.Round(255 * alpha), 2);
@@ -874,45 +873,45 @@ sealed class CastWindow : Window
     }
 }
 
-// ---------------------------------------------------------------- Kleine Meldung ueber dem Infobereich (Fluent: Acryl, Ecken 8 px)
-sealed class Toast : Window
+// ---------------------------------------------------------------- Meldungen: Benachrichtigungen von Windows (Nicht stoeren, Benachrichtigungscenter und Einstellungen gelten damit auch hier)
+sealed class Toast
 {
-    readonly TextBlock head, body, actText; readonly Image pic = new Image { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 12, 0) };
-    readonly Button act; readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) }; Action onAct;
-    public Toast()
+    const string Id = "Phonecast.Apps", Key = @"Software\Classes\AppUserModelId\" + Id;
+    readonly Dispatcher ui = Dispatcher.CurrentDispatcher; ToastNotifier notifier; ToastNotification last;
+    // Windows zeigt Meldungen nur von Programmen mit angemeldeter Kennung; Name und Symbol stehen dann ueber der Meldung
+    ToastNotifier Notifier()
     {
-        WindowStyle = WindowStyle.SingleBorderWindow; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true; ShowActivated = false; UseLayoutRounding = true;
-        SizeToContent = SizeToContent.Height; Width = 364; FontFamily = Look.Font; Foreground = Look.Text; Background = Brushes.Transparent; Title = "Phonecast";
-        SourceInitialized += delegate
-        {
-            IntPtr h = new WindowInteropHelper(this).Handle; Win.SetWindowLong(h, -16, Win.GetWindowLong(h, -16) & ~0x80000); Win.SetWindowLong(h, -20, Win.GetWindowLong(h, -20) | 0x80);      // ohne Knoepfe, nicht in Alt+Tab
-            HwndSource.FromHwnd(h).AddHook(delegate (IntPtr w, int m, IntPtr wp, IntPtr lp, ref bool done) { if (m == 0x83 && wp != IntPtr.Zero) done = true; else if (m == 0x84) { done = true; return new IntPtr(1); } return IntPtr.Zero; });
-            Look.Backdrop(this, 1, new Look.Margins { T = 1 }); Look.Acrylic(h); Win.SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37);
-        };
-        head = Look.Label("", 14, 20, Look.Font, FontWeights.SemiBold, Look.Text); body = Look.Label("", 14, 20, Look.Font, FontWeights.Normal, Look.Soft);
-        head.TextWrapping = body.TextWrapping = TextWrapping.Wrap; body.Margin = new Thickness(0, 2, 0, 0);
-        actText = Look.Label("", 14, 20, Look.Font, FontWeights.Normal, Look.OnAccent);
-        act = Look.Flat(actText, "", Look.Accent, Look.Accent, 4); act.Height = 32; act.Padding = new Thickness(12, 0, 12, 0); act.HorizontalAlignment = HorizontalAlignment.Left; act.Margin = new Thickness(0, 12, 0, 0);
-        act.Click += delegate { Action a = onAct; Quiet(); if (a != null) a(); };
-        var close = Look.Flat(Look.Glyph("\uE8BB", 10, Look.Soft), Lang.T("Schließen", "Close"), Look.Clear, Look.Hover, 4); close.Width = 32; close.Height = 32; close.VerticalAlignment = VerticalAlignment.Top; close.Click += delegate { Quiet(); };
-        var text = new StackPanel(); text.Children.Add(head); text.Children.Add(body); text.Children.Add(act);
-        var row = new DockPanel { Margin = new Thickness(16, 14, 8, 16) }; DockPanel.SetDock(pic, Dock.Left); DockPanel.SetDock(close, Dock.Right); row.Children.Add(pic); row.Children.Add(close); row.Children.Add(text);
-        RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
-        Content = row;
-        timer.Tick += delegate { Quiet(); }; MouseEnter += delegate { timer.Stop(); }; MouseLeave += delegate { if (IsVisible) { timer.Stop(); timer.Start(); } };
-        SizeChanged += delegate { Rect wa = SystemParameters.WorkArea; Left = wa.Right - ActualWidth - 12; Top = wa.Bottom - ActualHeight - 12; };
+        if (notifier != null) return notifier;
+        string pic = Path.Combine(Tools.Data, "meldung.png");
+        using (var ico = new System.Drawing.Icon(System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location), 32, 32)) using (var b = ico.ToBitmap()) b.Save(pic, System.Drawing.Imaging.ImageFormat.Png);
+        using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key)) { k.SetValue("DisplayName", "Phonecast"); k.SetValue("IconUri", pic); }
+        return notifier = ToastNotificationManager.CreateToastNotifier(Id);
     }
-    // stay = bleibt stehen, bis Quiet() kommt (z. B. waehrend des Verbindens)
-    public void Tell(string title, string text, ImageSource image, string button, Action action, bool stay)
+    // button/action: Knopf in der Meldung; minutes: so lange bleibt sie im Benachrichtigungscenter
+    public void Tell(string title, string text, string button, Action action, int minutes)
     {
-        head.Text = title; body.Text = text; body.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
-        pic.Source = image; pic.Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
-        onAct = action; actText.Text = button ?? ""; act.Visibility = action == null ? Visibility.Collapsed : Visibility.Visible; System.Windows.Automation.AutomationProperties.SetName(act, button ?? "");
-        timer.Stop(); if (!stay) timer.Start();
-        if (!IsVisible) Show(); Rect wa = SystemParameters.WorkArea; UpdateLayout(); Left = wa.Right - ActualWidth - 12; Top = wa.Bottom - ActualHeight - 12;
         Tools.Log("Meldung: " + title);
+        try
+        {
+            var x = new Windows.Data.Xml.Dom.XmlDocument();
+            x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>" + Esc(title) + "</text><text>" + Esc(text) + "</text></binding></visual>" +
+                (action == null ? "" : "<actions><action content='" + Esc(button) + "' arguments='act'/></actions>") + "<audio silent='true'/></toast>");
+            var n = new ToastNotification(x) { Tag = "status", ExpirationTime = DateTimeOffset.Now.AddMinutes(minutes) };      // gleiche Kennzeichnung: die neue Meldung ersetzt die alte
+            n.Activated += delegate (ToastNotification o, object e) { var a = e as ToastActivatedEventArgs; if (action != null && a != null && a.Arguments == "act") { Tools.Log("Meldung: Knopf gedrueckt"); ui.BeginInvoke(action); } };
+            n.Failed += delegate (ToastNotification o, ToastFailedEventArgs e) { Tools.Log("Meldung nicht gezeigt: " + e.ErrorCode.Message); };
+            var by = Notifier(); by.Show(n); last = n;
+            try { if (by.Setting != NotificationSetting.Enabled) Tools.Log("Meldungen sind in Windows aus: " + by.Setting); } catch { }      // vor der allerersten Meldung kennt Windows die Kennung hier noch nicht
+        }
+        catch (Exception ex) { Tools.Log("Meldung nicht gezeigt: " + ex.Message); }
     }
-    public void Quiet() { timer.Stop(); onAct = null; if (IsVisible) Hide(); }
+    public void Quiet() { if (last == null) return; try { notifier.Hide(last); } catch { } last = null; }
+    static string Esc(string t) { return System.Security.SecurityElement.Escape(t ?? ""); }
+    // beim Entfernen des Programms
+    public static void Forget()
+    {
+        try { ToastNotificationManager.History.Clear(Id); } catch { }
+        try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(Key, false); } catch { }
+    }
 }
 
 // ---------------------------------------------------------------- Verbindung zum Handy, App-Liste, Pruefung und offene Fenster (ohne eigenes Fenster)
@@ -964,12 +963,12 @@ sealed class Hub
                 if (d == null)
                 {
                     connecting = false; Tell(); foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Wait(known ? "offline" : "nophone");
-                    if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, false);
+                    if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, 5);
                     return;
                 }
                 foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
                 list = tell || (DateTime.UtcNow - listed).TotalMinutes > 10; UpdateAudio(); Tell();
-                if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu."), Icons.Phone(), null, null, false);
+                if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu."), null, null, 5);
                 if (!list) { connecting = false; StartCheck(); }
             });
             if (!list) return;
@@ -1017,7 +1016,7 @@ sealed class Hub
 
     // Start ueber Startmenue oder Taskleiste: jede App bekommt ihr eigenes Fenster, wie ein Windows-Programm.
     // Das Fenster kommt sofort; ist das Handy nicht da, steht darin, was los ist.
-    void Missing() { Note.Tell(Lang.T("App nicht gefunden", "App not found"), Lang.T("Diese App gibt es auf dem Handy nicht mehr.", "This app is no longer on your phone."), Icons.Phone(), null, null, false); }
+    void Missing() { Note.Tell(Lang.T("App nicht gefunden", "App not found"), Lang.T("Diese App gibt es auf dem Handy nicht mehr.", "This app is no longer on your phone."), null, null, 5); }
     public void OpenPackage(string package)
     {
         Tools.Log("Start ueber Windows: " + package); AppInfo a = apps.FirstOrDefault(x => x.Package == package); Note.Quiet(); if (a == null) { Missing(); return; }
@@ -1109,7 +1108,7 @@ static class Program
             (stop ? quit : toggle).Set(); return 0;
         }
         if (stop) return 0;
-        if (args.Contains("/clean")) { Entries.RemoveAll(); return 0; }       // beim Entfernen des Programms
+        if (args.Contains("/clean")) { Entries.RemoveAll(); Toast.Forget(); return 0; }       // beim Entfernen des Programms
         try { string log = Path.Combine(Tools.Data, "log.txt"); if (File.Exists(log) && new FileInfo(log).Length > 200000) File.Delete(log); } catch { }
         // Bildprozesse dieser App, die ein frueherer Lauf hinterlassen hat (z. B. beim Aktualisieren), beenden: jetzt ist noch kein Fenster offen
         string own = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "scrcpy");
@@ -1132,7 +1131,7 @@ static class Program
         var tray = new System.Windows.Forms.NotifyIcon { Icon = icon(), Text = "Phonecast", Visible = true, ContextMenuStrip = menu };
         var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
         tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
-        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, false); };
+        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, 5); };
         hub.Changed = delegate { status.Text = hub.State; tray.Icon = icon(); string t = "Phonecast: " + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
         hub.Changed();
         Microsoft.Win32.UserPreferenceChangedEventHandler theme = delegate { app.Dispatcher.BeginInvoke((Action)delegate { tray.Icon = icon(); }); };

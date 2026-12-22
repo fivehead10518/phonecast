@@ -26,9 +26,30 @@ class SizeLink
         {
             s.Connect(IPAddress.Loopback, AdbPort); c.NoDelay = s.NoDelay = true; NetworkStream a = c.GetStream(), b = s.GetStream();
             Run(delegate { try { Up(a, b); } finally { c.Close(); s.Close(); } });
-            var buf = new byte[1 << 16]; int n; while ((n = b.Read(buf, 0, buf.Length)) > 0) a.Write(buf, 0, n);
+            var buf = new byte[1 << 16]; int n; var v = new Video(this); while ((n = b.Read(buf, 0, buf.Length)) > 0) { a.Write(buf, 0, n); v.Read(buf, n); }
         }
         finally { c.Close(); s.Close(); }
+    }
+    // Wann hat das Handy zuletzt eine neue Bildgroesse gemeldet, und kam danach schon ein Bild?
+    long sizeAt, frameAt; volatile bool empty;
+    public DateTime SizeAt { get { return new DateTime(Interlocked.Read(ref sizeAt), DateTimeKind.Utc); } }
+    public bool Empty { get { return empty || (DateTime.UtcNow.Ticks - Interlocked.Read(ref frameAt)) < TimeSpan.TicksPerSecond * 3 / 2; } }      // das erste Bild muss noch entpackt und gezeichnet werden
+    // Liest im Videostrom mit (scrcpy 5.1): 1 + 64 + 4 Byte Vorspann, dann Koepfe zu 12 Byte; Bit 7 = neue Groesse (ohne Inhalt), Bit 6 = nur Einstellungen, sonst ein Bild
+    class Video
+    {
+        readonly SizeLink link; readonly byte[] head = new byte[12]; int have, lead; long skip; bool off;
+        public Video(SizeLink l) { link = l; }
+        public void Read(byte[] b, int n)
+        {
+            for (int i = 0; i < n && !off; )
+            {
+                if (lead < 69) { if (lead == 65 && b[i] != 'h' && b[i] != 'a' || lead == 0 && b[i] != 0) off = true; lead++; i++; continue; }
+                if (skip > 0) { int k = (int)Math.Min(skip, n - i); skip -= k; i += k; continue; }
+                head[have++] = b[i++]; if (have < 12) continue; have = 0;
+                if ((head[0] & 0x80) != 0) { link.empty = true; Interlocked.Exchange(ref link.sizeAt, DateTime.UtcNow.Ticks); continue; }
+                skip = (uint)Int(head, 8); if ((head[0] & 0x40) == 0 && link.empty) { Interlocked.Exchange(ref link.frameAt, DateTime.UtcNow.Ticks); link.empty = false; }
+            }
+        }
     }
     // Steuernachrichten einzeln weitergeben (nur die Steuerverbindung sendet ueberhaupt zum Handy)
     void Up(NetworkStream a, NetworkStream b)
