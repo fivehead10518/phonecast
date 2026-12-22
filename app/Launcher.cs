@@ -20,8 +20,8 @@ using WinNative;
 
 [assembly: AssemblyTitle("Phonecast")]
 [assembly: AssemblyProduct("Phonecast")]
-[assembly: AssemblyVersion("2.0.3.0")]
-[assembly: AssemblyFileVersion("2.0.3.0")]
+[assembly: AssemblyVersion("2.0.4.0")]
+[assembly: AssemblyFileVersion("2.0.4.0")]
 
 static class Launcher
 {

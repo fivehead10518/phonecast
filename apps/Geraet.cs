@@ -20,8 +20,8 @@ using System.Windows.Threading;
 using WinNative;
 
 [assembly: AssemblyTitle("Phonecast")]
-[assembly: AssemblyVersion("2.0.3.0")]
-[assembly: AssemblyFileVersion("2.0.3.0")]
+[assembly: AssemblyVersion("2.0.4.0")]
+[assembly: AssemblyFileVersion("2.0.4.0")]
 [assembly: AssemblyProduct("Phonecast")]
 
 sealed class AppInfo { public string Name, Package, Version = ""; public bool System; public int Category = -1; }
