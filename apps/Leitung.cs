@@ -26,12 +26,17 @@ class SizeLink
         {
             s.Connect(IPAddress.Loopback, AdbPort); c.NoDelay = s.NoDelay = true; NetworkStream a = c.GetStream(), b = s.GetStream();
             Run(delegate { try { Up(a, b); } finally { c.Close(); s.Close(); } });
-            var buf = new byte[1 << 16]; int n; var v = new Video(this); while ((n = b.Read(buf, 0, buf.Length)) > 0) { a.Write(buf, 0, n); v.Read(buf, n); }
+            var buf = new byte[1 << 16]; int n; var v = new Video(this); while ((n = b.Read(buf, 0, buf.Length)) > 0) { while (v.Is && Held && !closed) Thread.Sleep(5); a.Write(buf, 0, n); v.Read(buf, n); }
         }
         finally { c.Close(); s.Close(); }
     }
     // Wann hat das Handy zuletzt eine neue Bildgroesse gemeldet, und kam danach schon ein Bild?
-    long sizeAt, frameAt; volatile bool empty;
+    // Bild anhalten: scrcpy zeigt dann weiter das letzte. Laesst nach 1,5 s von selbst los.
+    long holdUntil; bool Held { get { return DateTime.UtcNow.Ticks < Interlocked.Read(ref holdUntil); } }
+    public void Hold(bool on) { Interlocked.Exchange(ref holdUntil, on ? DateTime.UtcNow.AddMilliseconds(1500).Ticks : 0); }
+    long sizeAt, frameAt, newest, real; volatile bool empty;
+    public DateTime Newest { get { return new DateTime(Interlocked.Read(ref newest), DateTimeKind.Utc); } }      // letztes Bild ueberhaupt
+    public DateTime Real { get { return new DateTime(Interlocked.Read(ref real), DateTimeKind.Utc); } }      // letztes Bild mit Inhalt: ein leerer Bildschirm schickt nur Bilder um 100 Byte (gemessen)
     public DateTime SizeAt { get { return new DateTime(Interlocked.Read(ref sizeAt), DateTimeKind.Utc); } }
     public bool Empty { get { return empty || (DateTime.UtcNow.Ticks - Interlocked.Read(ref frameAt)) < TimeSpan.TicksPerSecond * 3 / 2; } }      // das erste Bild muss noch entpackt und gezeichnet werden
     // Liest im Videostrom mit (scrcpy 5.1): 1 + 64 + 4 Byte Vorspann, dann Koepfe zu 12 Byte; Bit 7 = neue Groesse (ohne Inhalt), Bit 6 = nur Einstellungen, sonst ein Bild
@@ -39,6 +44,7 @@ class SizeLink
     {
         readonly SizeLink link; readonly byte[] head = new byte[12]; int have, lead; long skip; bool off;
         public Video(SizeLink l) { link = l; }
+        public bool Is { get { return lead >= 69 && !off; } }
         public void Read(byte[] b, int n)
         {
             for (int i = 0; i < n && !off; )
@@ -47,7 +53,8 @@ class SizeLink
                 if (skip > 0) { int k = (int)Math.Min(skip, n - i); skip -= k; i += k; continue; }
                 head[have++] = b[i++]; if (have < 12) continue; have = 0;
                 if ((head[0] & 0x80) != 0) { link.empty = true; Interlocked.Exchange(ref link.sizeAt, DateTime.UtcNow.Ticks); continue; }
-                skip = (uint)Int(head, 8); if ((head[0] & 0x40) == 0 && link.empty) { Interlocked.Exchange(ref link.frameAt, DateTime.UtcNow.Ticks); link.empty = false; }
+                skip = (uint)Int(head, 8); if ((head[0] & 0x40) == 0) { Interlocked.Exchange(ref link.newest, DateTime.UtcNow.Ticks); if (skip > 1500) Interlocked.Exchange(ref link.real, DateTime.UtcNow.Ticks); }
+                if ((head[0] & 0x40) == 0 && link.empty) { Interlocked.Exchange(ref link.frameAt, DateTime.UtcNow.Ticks); link.empty = false; }
             }
         }
     }

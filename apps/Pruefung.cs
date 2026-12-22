@@ -65,6 +65,7 @@ static class Check
     {
         string tmp = Path.Combine(Tools.Data, "pruefung.mkv"), s = "-s " + d.Target + " ";
         int k = CastWindow.Density(d); var sw = Stopwatch.StartNew(); int display = -1; Process p = null; var shown = new ManualResetEvent(false);
+        string there; bool asleep; if (CastWindow.OnPhone(d, package, new string[0], out there, out asleep) != 0) return null;      // gerade am Handy in Gebrauch: nicht wegnehmen, spaeter pruefen
         try
         {
             lock (CastWindow.StartLock)        // scrcpy legt seine Serverdatei immer unter demselben Namen ab: nacheinander starten

@@ -467,15 +467,18 @@ sealed class CastWindow : Window
         Soften(1, .45, 160); step.Restart(); fade.Start();
     }
     void Forget() { early = false; sharpNow = softNow = null; }
-    void Clear() { late.Visibility = Visibility.Collapsed; veil.Source = soft.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
+    bool cardStays;
+    void Clear() { if (cardStays) { cardStays = false; SetCard(""); card.Visibility = Visibility.Collapsed; } late.Visibility = Visibility.Collapsed; splash.Visibility = Visibility.Visible; veil.Source = soft.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
     void Soften(double blurred, double shade, int ms)
     {
         var t = new Duration(TimeSpan.FromMilliseconds(ms)); var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         soft.BeginAnimation(OpacityProperty, new DoubleAnimation(blurred, t) { EasingFunction = ease }); tint.BeginAnimation(OpacityProperty, new DoubleAnimation(shade, t) { EasingFunction = ease });
         splash.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, t) { EasingFunction = ease });
     }
-    void Snapshot()
+    void Snapshot() { Shoot(stream, true, out sharpNow, out softNow); }
+    static void Shoot(IntPtr stream, bool both, out BitmapSource sharpNow, out BitmapSource softNow)
     {
+        sharpNow = softNow = null;
         try
         {
             Win.RECT q; Win.GetWindowRect(stream, out q); int w = q.R - q.L, h = q.B - q.T; if (w < 32 || h < 32) return;
@@ -483,7 +486,7 @@ sealed class CastWindow : Window
             {
                 using (var g = System.Drawing.Graphics.FromImage(big)) { IntPtr dc = g.GetHdc(); PrintWindow(stream, dc, 2); g.ReleaseHdc(dc); }
                 using (var g = System.Drawing.Graphics.FromImage(small)) g.DrawImage(big, 0, 0, w / 2, h / 2);
-                sharpNow = Source(small); using (var tiny = Scaled(small, w / 8, h / 8)) { Smooth(tiny); using (var even = Scaled(tiny, w / 3, h / 3)) softNow = Source(even); }
+                if (both) sharpNow = Source(small); using (var tiny = Scaled(small, w / 8, h / 8)) { Smooth(tiny); using (var even = Scaled(tiny, w / 3, h / 3)) softNow = Source(even); }
             }
         }
         catch (Exception ex) { Tools.Log("Momentaufnahme: " + ex.Message); }
@@ -644,14 +647,14 @@ sealed class CastWindow : Window
     public void Attach(Device d)
     {
         if (closed || started) return; device = d; net = ""; card.Visibility = Visibility.Collapsed; backBtn.IsEnabled = true; backBtn.Opacity = 1;
-        display = -1; limit = 3840; link = null; sentW = sentH = texW = texH = veilW = veilH = shapeW = shapeH = misses = 0; judged = seen = everFree = told = false; restricted = true; why = ""; first = app.Package; since.Reset();
+        display = -1; limit = 3840; link = null; away = false; pending = null; sentW = sentH = texW = texH = veilW = veilH = shapeW = shapeH = misses = 0; judged = seen = everFree = told = false; restricted = true; why = ""; first = app.Package; since.Reset();
         if (rendered) Start();
     }
     // Verbindung weg: das Fenster bleibt, das letzte Bild nicht (es koennte Privates zeigen)
     void Lose()
     {
         if (closed || !started) return; quick = wasLive && since.ElapsedMilliseconds > 10000 ? 0 : quick + 1;
-        gen++; started = live = false; poll.Stop(); focus.Stop(); resize.Stop(); fade.Stop(); covered = held = false; alpha = 1; Forget(); Clear(); title.Opacity = 1; display = -1; stream = IntPtr.Zero;
+        gen++; started = live = away = false; pending = null; poll.Stop(); focus.Stop(); resize.Stop(); fade.Stop(); covered = held = false; alpha = 1; Forget(); Clear(); title.Opacity = 1; display = -1; stream = IntPtr.Zero;
         Process ev = events, p = proc; events = null; proc = null; foreach (Process q in new[] { ev, p }) if (q != null) try { q.Kill(); } catch { }
         Tools.Log("Verbindung unterbrochen"); Wait(Auto ? "lost" : "failed"); if (Dropped != null) Dropped();
     }
@@ -659,9 +662,9 @@ sealed class CastWindow : Window
     // Hinweisseite: geschuetzter Inhalt oder Sperre (App-Sperre per Fingerabdruck/Gesicht/PIN oder gesperrtes Handy)
     void SetCard(string w)
     {
-        if (w == "") return; bool lk = w != "secure", off = w == "connecting" || w == "offline" || w == "lost" || w == "failed" || w == "nophone";
-        cardIcon.Visibility = off ? Visibility.Visible : Visibility.Collapsed; cardGlyph.Visibility = off ? Visibility.Collapsed : Visibility.Visible; backBtn.IsEnabled = !off; backBtn.Opacity = off ? .4 : 1;
-        cardBtn.Visibility = w == "connecting" || w == "nophone" ? Visibility.Hidden : Visibility.Visible;       // Platz freihalten, damit nichts springt
+        card.Background = w == "away" ? Look.Clear : Look.Page; if (w == "") return; bool lk = w != "secure", gone = w == "away", off = w == "connecting" || w == "offline" || w == "lost" || w == "failed" || w == "nophone";
+        cardIcon.Visibility = off || gone ? Visibility.Visible : Visibility.Collapsed; cardGlyph.Visibility = off || gone ? Visibility.Collapsed : Visibility.Visible; backBtn.IsEnabled = !off && !gone; backBtn.Opacity = off || gone ? .4 : 1;
+        cardBtn.Visibility = gone ? Visibility.Collapsed : w == "connecting" || w == "nophone" ? Visibility.Hidden : Visibility.Visible;       // Platz freihalten, damit nichts springt
         cardAct.Text = off ? Lang.T("Erneut versuchen", "Try again") : Lang.T("Zurück", "Go back"); System.Windows.Automation.AutomationProperties.SetName(cardBtn, off ? cardAct.Text : Lang.T("Zurück zur App", "Go back to the app"));
         if (off)
         {
@@ -672,6 +675,12 @@ sealed class CastWindow : Window
                 : w == "lost" ? Lang.T(app.Name + " öffnet sich wieder, sobald dein Handy im selben WLAN erreichbar ist.", app.Name + " opens again as soon as your phone is reachable on the same Wi-Fi.")
                 : Lang.T(app.Name + " öffnet sich, sobald dein Handy im selben WLAN erreichbar ist.", app.Name + " opens as soon as your phone is reachable on the same Wi-Fi.");
             return;
+        }
+        if (gone)
+        {
+            cardHead.Text = wasLive ? Lang.T("Wird auf dem Handy fortgesetzt", "Continued on your phone") : Lang.T("Wird gerade auf dem Handy verwendet", "In use on your phone");
+            cardText.Text = wasLive ? Lang.T(app.Name + " geht hier weiter, sobald du die App am Handy verlässt.", app.Name + " picks up here once you leave it on your phone.")
+                : Lang.T(app.Name + " öffnet sich hier, sobald du die App am Handy verlässt.", app.Name + " opens here once you leave it on your phone."); return;
         }
         cardGlyph.Text = lk ? "\uE72E" : "\uEA18";
         cardHead.Text = lk ? Lang.T("Am Handy entsperren", "Unlock on your phone") : Lang.T("Inhalt kann nicht übertragen werden", "Can't show this content");
@@ -688,9 +697,102 @@ sealed class CastWindow : Window
         if (live && !restricted && WindowState != WindowState.Minimized && (GetAsyncKeyState(1) & 0x8000) == 0 && (GetAsyncKeyState(0x12) & 0x8000) == 0 && GetForegroundWindow() == frame) Win.SetForegroundWindow(stream);
     }
 
+    // ---- Am Handy fortfahren: Oeffnet man die App am Handy, holt Android sie vom PC-Bildschirm dorthin. Das Fenster bleibt dann unscharf stehen
+    // und macht weiter, sobald die App am Handy nicht mehr zu sehen ist. Vom PC aus wird sie dem Handy nie weggenommen.
+    bool away; string awayTask = ""; DateTime goneAt, broughtAt, shotAt; int brought; volatile BitmapSource lastSoft, pending; DateTime pendingAt; volatile bool shooting;
+    // Ist die App auf dem Handy-Bildschirm zu sehen? 1 ja, 0 nein, -1 keine Antwort. task: ihre Aufgabe, falls es sie dort (auch im Hintergrund) gibt
+    public static int OnPhone(Device dv, string pkg, string[] ids, out string task, out bool asleep)
+    {
+        task = ""; asleep = false; string r = Tools.Adb("-s " + dv.Target + " shell \"dumpsys activity activities | sed -n '/^Display #0 /,/^Display #/p' | grep -E '^ +. Task.*visible=|topResumedActivity='; dumpsys power | grep -A1 'powerGroupId: 0'; echo @@E\"", 4000);
+        if (!r.Contains("@@E") || !r.Contains("Task{")) return -1; Match on = Regex.Match(r, @"current wakefulness: (\d)"); asleep = on.Success && on.Groups[1].Value != "1";
+        Match top = Regex.Match(r, @"topResumedActivity=ActivityRecord\{\S+ u\d+ " + Regex.Escape(pkg) + @"/\S+ t(\d+)"); string p = Regex.Escape(pkg);
+        foreach (Match m in Regex.Matches(r, @"Task\{\S+ #(\d+) ([^\n]*)"))
+        {
+            string id = m.Groups[1].Value; if (!ids.Contains(id) && !(top.Success && top.Groups[1].Value == id) && !Regex.IsMatch(m.Groups[2].Value, @"\b(A=\d+:" + p + @"|I=" + p + @"/\S*)\s")) continue;
+            if (m.Groups[2].Value.Contains(" visibleRequested=true")) { task = id; return 1; }      // "visible" bleibt bei ausgeschaltetem Bildschirm stehen
+            if (task == "" || ids.Contains(id) && !ids.Contains(task)) task = id;
+        }
+        return 0;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public int Size, Time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
+    // Wurden Maus oder Tastatur am PC seitdem benutzt?
+    static bool UsedSince(DateTime t) { var i = new LastInput { Size = 8 }; return GetLastInputInfo(ref i) && DateTime.UtcNow.AddMilliseconds(-(double)unchecked((uint)(Environment.TickCount - i.Time))) > t; }
+    void ShowAway()
+    {
+        fade.Stop(); covered = held = false; alpha = 1; Forget(); Clear(); splash.Visibility = Visibility.Hidden; soft.Source = lastSoft;
+        restricted = true; why = "away"; SetCard("away"); card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(350)))); card.Visibility = Visibility.Visible; Soften(1, .6, 350);
+    }
+    // Android meldet den Wechsel kurz bevor das leere, schwarze Bild ankommt (gemessen: 15-70 ms): Bild anhalten und vom letzten echten weich ueberblenden
+    void Early(string task)
+    {
+        SizeLink l = link; if (!live || away || !seen) { if (l != null) l.Hold(false); return; }
+        BitmapSource sharp = null, blurred = null; if (!restricted && !covered && alpha > .95 && WindowState != WindowState.Minimized) Shoot(stream, true, out sharp, out blurred);
+        if (blurred != null) lastSoft = blurred; Leave(task, sharp); Later(300);
+    }
+    void Leave(string task, BitmapSource sharp = null)
+    {
+        away = true; awayTask = task; goneAt = broughtAt = DateTime.MinValue; brought = 0; pending = null; Tools.Log("am Handy geoeffnet: Fenster wartet"); 
+        IntPtr s = stream; SizeLink l = link; SetLayeredWindowAttributes(s, 0, 255, 2); Action hide = delegate { if (live && away && s == stream) Win.ShowWindow(s, 0); if (l != null) l.Hold(false); };
+        if (sharp == null) { ShowAway(); Dispatcher.BeginInvoke(hide, DispatcherPriority.ContextIdle); return; }
+        restricted = true; why = "away"; fade.Stop(); Clear(); splash.Visibility = Visibility.Hidden; veil.Source = sharp; veil.Visibility = Visibility.Visible;
+        int n = 0; EventHandler drawn = null; drawn = delegate
+        {   // erst wenn dasselbe Bild darunter wirklich gezeichnet ist, das von scrcpy ausblenden und ueberblenden
+            if (++n < 3) return; CompositionTarget.Rendering -= drawn; hide(); if (!live || !away || s != stream) return;
+            ShowAway(); veil.Source = sharp; veil.Visibility = Visibility.Visible;
+        }; CompositionTarget.Rendering += drawn;
+    }
+    // Die App ist am Handy nicht mehr zu sehen: dieselbe Aufgabe samt offener Seite herholen; gibt es sie nicht mehr, neu starten
+    void Bring()
+    {
+        int d = display, g = gen; Device dv = device; string pkg = app.Package, id = awayTask; bool fresh = brought > 1; brought++; broughtAt = DateTime.UtcNow; Interlocked.Increment(ref busy);
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
+            {
+                string task; bool asleep; int there = OnPhone(dv, pkg, new[] { id }, out task, out asleep); if (there != 0 || g != gen || closed) { Dispatcher.BeginInvoke((Action)delegate { if (g == gen) { goneAt = broughtAt = DateTime.MinValue; brought = 0; } }); return; }      // inzwischen wieder am Handy offen
+                string r = Tools.Adb("-s " + dv.Target + " shell \"" + (task != "" && !fresh ? "am display move-stack " + task + " " + d : "am start --display " + d + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " + pkg + " | tail -n 1)") + " 2>&1" + (asleep ? "; sleep 0.3; input -d 0 keyevent 223" : "") + "\"", 6000);      // Android weckt beim Verschieben ein schlafendes Handy und verlaesst den Sperrbildschirm: gleich wieder ausschalten
+                Tools.Log("am Handy verlassen: weiter am PC" + (task != "" && !fresh ? "" : " (neu gestartet)") + (Regex.IsMatch(r, "Error|Exception") ? ": " + r.Trim() : ""));
+            }
+            finally { Interlocked.Decrement(ref busy); Later(100); }
+        });
+    }
+    void Later(int ms) { ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(ms); if (live) Dispatcher.BeginInvoke((Action)Poll); }); }
+    // Fuer den Hintergrund alle 2 s ein kleines unscharfes Bild, nur im Speicher. Es gilt erst, wenn eine spaetere Abfrage die App noch hier sieht: sonst koennte es schon den leeren Bildschirm zeigen.
+    void Remember(DateTime asked)
+    {
+        if (pending != null && pendingAt < asked) { lastSoft = pending; pending = null; }
+        DateTime now = DateTime.UtcNow; if (shooting || pending != null || (now - shotAt).TotalSeconds < 2 || link == null || link.Newest < shotAt || covered || dragging || alpha < 1 || WindowState == WindowState.Minimized) return;
+        shooting = true; shotAt = now; IntPtr s = stream; int g = gen;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            BitmapSource no, b; Shoot(s, false, out no, out b); DateTime at = DateTime.UtcNow;
+            Dispatcher.BeginInvoke((Action)delegate { shooting = false; if (g == gen && live && !restricted && !covered && b != null) { pending = b; pendingAt = at; } });
+        });
+    }
+    // Das Handy hat bei seinen Apps Vorrang: ist die App dort gerade zu sehen (beim ersten Oeffnen oder nach einem Abriss), dort lassen und warten
     void Start()
     {
-        started = true; int g = gen; Device dv = device; Interlocked.Increment(ref Starting);
+        started = true;
+        int g = gen; Device dv = device; string pkg = app.Package; string[] ids = awayTask != "" ? new[] { awayTask } : tasksNow;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            bool shown = false, dark = false; int none = 0; DateTime left = DateTime.MinValue;
+            while (!closed && g == gen)
+            {
+                string task; bool asleep; int there = OnPhone(dv, pkg, ids, out task, out asleep);
+                if (there < 0) { if (++none >= 2 && !dv.Alive()) { Dispatcher.BeginInvoke((Action)delegate { if (g == gen) Lose(); }); return; } }
+                else if (there > 0) { none = 0; left = DateTime.MinValue; if (!shown) { shown = true; quick = 0; Tools.Log("am Handy offen: Fenster wartet"); Dispatcher.BeginInvoke((Action)delegate { if (g == gen && !closed) ShowAway(); }); } }
+                else { none = 0; dark = asleep && task != ""; if (left == DateTime.MinValue) left = DateTime.UtcNow; if (!shown || (DateTime.UtcNow - left).TotalSeconds >= 2 && (!asleep || UsedSince(left))) break; }
+                Thread.Sleep(900);
+            }
+            Dispatcher.BeginInvoke((Action)delegate { if (g != gen || closed) return; if (shown) { Clear(); why = ""; SetCard(""); card.Visibility = Visibility.Collapsed; backBtn.IsEnabled = true; backBtn.Opacity = 1; } Run(dark); });
+        });
+    }
+    // dark: das Handy schlaeft und fuehrt die App noch. Android weckt es beim Start dann auf: wieder ausschalten
+    void Run(bool dark)
+    {
+        int g = gen; Device dv = device; Interlocked.Increment(ref Starting);
         Int32Rect r = Area(); double s = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; var sw = Stopwatch.StartNew(); AppInfo first = app; double[] full = null; Thaw(first.Package); double[] keep = FitOf(first.Package);
         if (keep != null && keep[1] > 0)
         {   // Diese App behaelt die Groesse, in der sie startet: immer in Handygroesse starten, auch wenn das Fenster gerade klein ist
@@ -755,6 +857,7 @@ sealed class CastWindow : Window
                     try { var bar = (ITaskbarList)new TaskbarList(); bar.HrInit(); bar.DeleteTab(h); } catch (Exception ex) { Tools.Log("Taskleiste: " + ex.Message); }      // nur der Rahmen bekommt einen Eintrag
                     since.Start(); poll.Start(); focus.Start(); Watch(); Poll(); Tools.Log("Fenster da nach " + sw.ElapsedMilliseconds + " ms, Bildschirm " + display);
                     if (app != first) Launch(app);
+                    if (dark) ThreadPool.QueueUserWorkItem(delegate { Tools.Adb("-s " + dv.Target + " shell \"dumpsys power | grep -A1 'powerGroupId: 0' | grep -q 'wakefulness: 1' && input -d 0 keyevent 223\"", 4000); });
                 });
             }
           }
@@ -805,18 +908,19 @@ sealed class CastWindow : Window
     {
         try
         {
-            var p = events = new Process { StartInfo = Tools.Psi("adb.exe", "-s " + device.Target + " logcat -b events -v raw -T 1 wm_finish_activity:I wm_destroy_activity:I wm_task_removed:I wm_task_to_front:I wm_set_resumed_activity:I input_focus:I *:S") };
-            p.OutputDataReceived += delegate (object o, DataReceivedEventArgs e) { if (e.Data == null || !live) return; if (Regex.IsMatch(e.Data, @"^\W*(Focus|Requesting|ViewRootImpl)")) { if (e.Data.Contains("Focusing display 0")) PhoneKeys.Back(device); return; } Dispatcher.BeginInvoke((Action)Poll); ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(450); if (live) Dispatcher.BeginInvoke((Action)Poll); }); };      // Sperr-Abfragen erscheinen kurz nach dem Wechsel p.ErrorDataReceived += delegate { };
+            var p = events = new Process { StartInfo = Tools.Psi("adb.exe", "-s " + device.Target + " logcat -b events -v raw -T 1 wm_finish_activity:I wm_destroy_activity:I wm_task_removed:I wm_task_moved:I wm_task_to_front:I wm_set_resumed_activity:I input_focus:I *:S") };
+            p.OutputDataReceived += delegate (object o, DataReceivedEventArgs e) { if (e.Data == null || !live) return; Match mv = Regex.Match(e.Data, @"^\[(?:0,(\d+),0|(\d+),\d+,0,\d+,-?\d+)\]\s*$"); string[] own = tasksNow; if (mv.Success && !away && own.Length == 1 && (mv.Groups[1].Value + mv.Groups[2].Value) == own[0] && link != null) { link.Hold(true); string id = own[0]; Dispatcher.BeginInvoke((Action)delegate { Early(id); }, DispatcherPriority.Send); }
+                if (Regex.IsMatch(e.Data, @"^\W*(Focus|Requesting|ViewRootImpl)")) { if (e.Data.Contains("Focusing display 0")) PhoneKeys.Back(device); return; } Dispatcher.BeginInvoke((Action)Poll); ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(450); if (live) Dispatcher.BeginInvoke((Action)Poll); }); };      // Sperr-Abfragen erscheinen kurz nach dem Wechsel p.ErrorDataReceived += delegate { };
             p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
         }
         catch (Exception ex) { Tools.Log("Meldungen: " + ex.Message); }
     }
-    // Was zeigt der virtuelle Bildschirm? App gewechselt -> Titel anpassen; geschuetzt -> Hinweis; leer (App am Handy geoeffnet oder beendet) -> Fenster zu
+    // Was zeigt der virtuelle Bildschirm? App gewechselt -> Titel anpassen; geschuetzt -> Hinweis; leer -> am Handy geoeffnet: unscharf warten, beendet: Fenster zu
     void Poll()
     {
         if (!live || display < 1) return;
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) { again = true; return; }
-        again = false; int d = display, mine = gen; Device dv = device;
+        again = false; int d = display, mine = gen; Device dv = device; DateTime asked = DateTime.UtcNow; bool was = away, had = seen; string pkg = app.Package; string[] ids = was ? new[] { awayTask } : tasksNow;
         ThreadPool.QueueUserWorkItem(delegate
         {
             try
@@ -833,6 +937,12 @@ sealed class CastWindow : Window
                 misses = 0;
                 string[] part = r.Split(new[] { "@@W", "@@P", "@@T" }, StringSplitOptions.None); if (part.Length < 4) return;
                 string[] tasks = TaskIds(part[0]); bool shown = Regex.IsMatch(part[0], @"Task\{[^\n]* visible=true");      // beendete Apps haengen noch kurz unsichtbar in der Liste
+                int phone = 0; string task = ""; bool asleep = false;
+                if (!shown && (had || was))
+                {   // leer: am Handy geoeffnet oder beendet? Mitten im Wechsel ist die App kurz nirgends zu sehen
+                    phone = OnPhone(dv, pkg, ids, out task, out asleep); if (phone == 0 && task != "" && !was) { Thread.Sleep(400); phone = OnPhone(dv, pkg, ids, out task, out asleep); }
+                    if (phone < 0 || mine != gen) return;
+                }
                 Match top = Regex.Match(part[0], @"topResumedActivity=ActivityRecord\{\S+ u\d+ ([\w.]+)/([\w.$]+)");
                 // Raender, die Android selbst zeichnet (App nur im Hoch- oder Querformat): daraus das Seitenverhaeltnis
                 Match lb = Regex.Match(part[0], @"areBoundsLetterboxed=(\w+)"), bd = Regex.Match(part[0], @"(?m)^\s+bounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)"); int bw = 0, bh = 0;
@@ -851,9 +961,24 @@ sealed class CastWindow : Window
                     if (g.Groups[1].Value != "0" && g.Groups[2].Value != "1") { Tools.Adb("-s " + device.Target + " shell input -d " + d + " keyevent 224", 4000); Tools.Log("Bildschirm geweckt"); Thread.Sleep(600); return; }      // im Schlaf gilt jede App als unsichtbar: erst nach dem Wecken neu beurteilen
                 Dispatcher.BeginInvoke((Action)delegate
                 {
-                    if (!live || mine != gen) return; tasksNow = tasks;
+                    if (!live || mine != gen || was != away) return; if (tasks.Length > 0) tasksNow = tasks;
+                    if (away && !shown)
+                    {
+                        if (phone > 0) { awayTask = task; goneAt = broughtAt = DateTime.MinValue; brought = 0; return; }
+                        if (goneAt == DateTime.MinValue) { goneAt = DateTime.UtcNow; Later(2050); return; }
+                        if (asleep && !UsedSince(goneAt)) return;      // Handy aus: erst, wenn wieder jemand am PC ist
+                        if ((DateTime.UtcNow - goneAt).TotalSeconds < 2 || (DateTime.UtcNow - broughtAt).TotalSeconds < 4) return;
+                        if (brought >= 3) { Tools.Log("App laesst sich nicht zurueckholen: Fenster zu"); Close(); return; }
+                        Bring(); return;
+                    }
+                    if (away)
+                    {   // wieder hier: erst zeigen, wenn das Handy ein neues Bild geschickt hat
+                        double t0 = (DateTime.UtcNow - broughtAt).TotalMilliseconds; if (t0 < 3000 && (t0 < 400 || link == null || link.Real < broughtAt || (DateTime.UtcNow - link.Real).TotalMilliseconds < 100 && t0 < 1000)) { Later(100); return; }
+                        away = false; awayTask = ""; cardStays = true; alpha = 0; SetLayeredWindowAttributes(stream, 0, 0, 2); step.Restart(); fade.Start(); backBtn.IsEnabled = true; backBtn.Opacity = 1; Tools.Log("wieder am PC");
+                    }
                     if (shown) seen = true;
-                    else if (seen) { Tools.Log("Bildschirm leer (App beendet oder am Handy geoeffnet): Fenster zu"); Close(); return; }
+                    else if (seen && phone > 0) { Leave(task); return; }
+                    else if (seen) { Tools.Log("Bildschirm leer (App beendet): Fenster zu"); Close(); return; }
                     AppInfo t = top.Success ? lookup(top.Groups[1].Value) : null; if (t != null && t.Package != app.Package) Show(t);
                     if (shown && !secure) everFree = true;
                     if (secure && !everFree && !told && app.Package == first) { told = true; if (ProtectedAtStart != null) ProtectedAtStart(app.Package); }      // schon die erste Seite ist geschuetzt: kuenftig kein Eintrag
@@ -861,8 +986,9 @@ sealed class CastWindow : Window
                     if (bw > 0 && top.Success && !restricted && WindowState != WindowState.Minimized) { Int32Rect ar = Area(); int aw, ah; Wanted(out aw, out ah); if (aw == sentW && ah == sentH && (DateTime.UtcNow - sized).TotalSeconds > 1.5) Learn(top.Groups[1].Value, (int)Math.Round((double)bw * ar.Width / sentW), (int)Math.Round((double)bh * ar.Height / sentH), ar.Width, ar.Height); }
                     if (!judged && !shown && since.ElapsedMilliseconds < 4000) return;      // Bild erst zeigen, wenn klar ist, was die App zeigt
                     string w = prompt || gate ? "app" : phoneLocked ? "phone" : secure ? "secure" : ""; bool hide = w != "";
+                    if (!hide && !restricted) Remember(asked);
                     if (judged && hide == restricted && w == why) return;
-                    judged = true; why = w; restricted = hide; SetCard(w); card.Visibility = hide ? Visibility.Visible : Visibility.Collapsed;
+                    judged = true; why = w; restricted = hide; if (hide) cardStays = false; if (!cardStays) { SetCard(w); card.Visibility = hide ? Visibility.Visible : Visibility.Collapsed; }      // nach dem Zurueckholen liegt der Hinweis unter dem Bild, bis es ganz eingeblendet ist
                     Tools.Log(w == "app" ? "App gesperrt: verdeckt" : w == "phone" ? "Handy gesperrt: verdeckt" : hide ? "geschuetzter Inhalt" : "Inhalt frei");
                     Win.ShowWindow(stream, hide ? 0 : 8); Place();
                 });

@@ -44,6 +44,9 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
   again at the place where you last closed it.
 - The phone stays locked and its screen can stay off. You can keep using the phone at the same time: its on-screen
   keyboard works as usual, while you type on the PC with the PC keyboard.
+- Open the same app on the phone and its window on the PC blurs and waits. Once you leave the app on the phone, it
+  picks up on the PC where you left off. The phone always comes first: an app that is on its screen
+  is not taken away when you open it on the PC; it opens there once you leave it on the phone.
 - Apps protected with fingerprint, face or PIN, and content an app marks as secure, are not shown on the PC; the
   window asks you to unlock on the phone instead.
 - A phone icon in the notification area shows whether the phone is connected (grey: not connected). Its menu can
