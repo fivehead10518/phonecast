@@ -122,18 +122,20 @@ static class Icons
         var b = new RenderTargetBitmap(144, 144, 96, 96, PixelFormats.Pbgra32); b.Render(v); b.Freeze(); return b;
     }
     public static DateTime Stamp(AppInfo a) { return File.Exists(FileOf(a.Package)) ? File.GetLastWriteTimeUtc(FileOf(a.Package)) : DateTime.MinValue; }
+    // Ohne Farbe fuer den Kamerabalken (cut) wird er ausgespart, der Hintergrund scheint durch
     static void Phone(DrawingContext dc, Rect r, Brush fill, Brush cut)
     {
-        dc.DrawRoundedRectangle(fill, null, r, r.Width * .2, r.Width * .2);
-        dc.DrawRoundedRectangle(cut, null, new Rect(r.X + r.Width * .2, r.Y + r.Height * .13, r.Width * .6, r.Height * .17), r.Width * .06, r.Width * .06);
+        var body = new RectangleGeometry(r, r.Width * .2, r.Width * .2); var bar = new RectangleGeometry(new Rect(r.X + r.Width * .2, r.Y + r.Height * .13, r.Width * .6, r.Height * .17), r.Width * .06, r.Width * .06);
+        if (cut == null) { dc.DrawGeometry(fill, null, new CombinedGeometry(GeometryCombineMode.Exclude, body, bar)); return; }
+        dc.DrawGeometry(fill, null, body); dc.DrawGeometry(cut, null, bar);
     }
     // Telefon in der Akzentfarbe, fuer Meldungen
     static ImageSource phone;
     public static ImageSource Phone() { return phone ?? (phone = Draw(delegate (DrawingContext dc) { Phone(dc, new Rect(38, 12, 68, 120), Look.Accent, Look.Page); })); }
     public static System.Drawing.Icon Tray(bool darkBar, bool on)
     {
-        var conv = new BrushConverter(); Brush f = (Brush)conv.ConvertFromString(!on ? (darkBar ? "#7A7A7A" : "#9A9A9A") : darkBar ? "#FFFFFF" : "#1A1A1A"), c = (Brush)conv.ConvertFromString(darkBar ? "#202020" : "#FFFFFF");
-        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(Draw(delegate (DrawingContext dc) { Phone(dc, new Rect(34, 8, 76, 128), f, c); })));
+        var f = (Brush)new BrushConverter().ConvertFromString(!on ? (darkBar ? "#8A8A8A" : "#767676") : darkBar ? "#FFFFFF" : "#1A1A1A");
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(Draw(delegate (DrawingContext dc) { Phone(dc, new Rect(34, 8, 76, 128), f, null); })));
         var ms = new MemoryStream(); enc.Save(ms);
         using (var b = new System.Drawing.Bitmap(ms)) using (var s = new System.Drawing.Bitmap(b, 32, 32)) return System.Drawing.Icon.FromHandle(s.GetHicon());
     }
@@ -1044,17 +1046,20 @@ static class Program
         var bye = new System.Windows.Forms.ToolStripMenuItem(Lang.T("Beenden", "Quit")); bye.Click += delegate { hub.Quit(); };
         foreach (var i in new[] { status, sound, again, bye }) i.Padding = new System.Windows.Forms.Padding(0, 6, 8, 6);
         menu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { status, new System.Windows.Forms.ToolStripSeparator(), sound, again, new System.Windows.Forms.ToolStripSeparator(), bye });
-        // Telefon im Infobereich: weiss bzw. schwarz mit Verbindung, grau ohne; jeder Klick oeffnet das Menue
-        bool dark = TaskbarDark(); var iconOn = Icons.Tray(dark, true); var iconOff = Icons.Tray(dark, false);
-        var tray = new System.Windows.Forms.NotifyIcon { Icon = iconOff, Text = "Phonecast", Visible = true, ContextMenuStrip = menu };
+        // Telefon im Infobereich: weiss bzw. schwarz mit Verbindung, grau ohne, passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
+        var onDark = new[] { Icons.Tray(true, false), Icons.Tray(true, true) }; var onLight = new[] { Icons.Tray(false, false), Icons.Tray(false, true) };
+        Func<System.Drawing.Icon> icon = delegate { return (TaskbarDark() ? onDark : onLight)[hub.Connected ? 1 : 0]; };
+        var tray = new System.Windows.Forms.NotifyIcon { Icon = icon(), Text = "Phonecast", Visible = true, ContextMenuStrip = menu };
         var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
         tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
         Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Icons.Phone(), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, false); };
-        hub.Changed = delegate { status.Text = hub.State; tray.Icon = hub.Connected ? iconOn : iconOff; string t = "Phonecast: " + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
+        hub.Changed = delegate { status.Text = hub.State; tray.Icon = icon(); string t = "Phonecast: " + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
         hub.Changed();
+        Microsoft.Win32.UserPreferenceChangedEventHandler theme = delegate { app.Dispatcher.BeginInvoke((Action)delegate { tray.Icon = icon(); }); };
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += theme;
         new Thread(delegate () { while (true) { int i = WaitHandle.WaitAny(new WaitHandle[] { toggle, quit }); app.Dispatcher.BeginInvoke((Action)delegate { if (i == 0) showState(); else hub.Quit(); }); } }) { IsBackground = true }.Start();
         Handover.Listen(delegate (string p) { app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(p); }); }); if (package != null) app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(package); });
-        app.Exit += delegate { Check.Abort(); tray.Visible = false; tray.Dispose(); };
+        app.Exit += delegate { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= theme; Check.Abort(); tray.Visible = false; tray.Dispose(); };
         app.Run(); GC.KeepAlive(mutex); return 0;
     }
 }
