@@ -89,6 +89,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
+| 2.0.2 | 2026-12-22 | Reconnects within seconds after Wi-Fi drops, and "Try again" always starts a new search; app windows respect each app's size limits and resize smoothly without black bars; native Windows notifications; the notification-area icon follows light and dark mode |
 | [2.0.1](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.1) | 2026-12-21 | New name: **Phonecast** (program, folders, Start menu); settings, paired phone and window places are kept |
 | [2.0.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.0) | 2026-12-21 | Every phone app in the Start menu, each in its own window |
 | [1.0.8](https://github.com/fivehead10518/phonecast/releases/tag/v1.0.8) | 2026-12-10 | Looking for your phone no longer briefly connects to other Android devices on the network (such as a tablet used by another program) |
