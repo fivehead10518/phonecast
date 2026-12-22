@@ -60,7 +60,8 @@ static class Look
         var a = new Accent_ { State = 4, Flags = 2, Color = Dark ? 0xC02C2C2C : 0xC0FCFCFC }; IntPtr p = Marshal.AllocHGlobal(16); Marshal.StructureToPtr(a, p, false);
         var d = new AttrData { Attr = 19, Data = p, Size = 16 }; SetWindowCompositionAttribute(h, ref d); Marshal.FreeHGlobal(p);
     }
-    public static void Extend(IntPtr h, int top) { var m = new Margins { T = top }; DwmExtendFrameIntoClientArea(h, ref m); }
+    // Material hinter dem ganzen Fenster: beim Ziehen ist der neue Streifen am Rand durchsichtig, bis WPF ihn gezeichnet hat. Ohne Material dahinter waere er so lange schwarz.
+    public static readonly Margins Whole = new Margins { L = -1, T = -1, R = -1, B = -1 };
     public static TextBlock Label(string t, double size, double line, FontFamily font, FontWeight weight, Brush b) { return new TextBlock { Text = t, FontSize = size, LineHeight = line, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, FontFamily = font, FontWeight = weight, Foreground = b }; }
     public static TextBlock Glyph(string g, double size, Brush b) { return new TextBlock { Text = g, FontFamily = Glyphs, FontSize = size, Foreground = b, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }; }
 
@@ -246,22 +247,22 @@ sealed class CastWindow : Window
 
         var inner = new Grid(); splash.VerticalAlignment = VerticalAlignment.Center; splash.HorizontalAlignment = HorizontalAlignment.Center;
         RenderOptions.SetBitmapScalingMode(splash, BitmapScalingMode.HighQuality); RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-        veil = new Image { Stretch = Stretch.Fill, Margin = new Thickness(-24), Effect = blur, Visibility = Visibility.Collapsed }; tint = new Border { Background = Look.Page, Opacity = 0 };
-        inner.ClipToBounds = true; inner.Children.Add(veil); inner.Children.Add(tint); inner.Children.Add(splash); inner.Children.Add(card); fade.Tick += delegate { Fade(); };
+        veil = new Image { Stretch = Stretch.Fill, Visibility = Visibility.Collapsed }; soft = new Image { Stretch = Stretch.Fill, Opacity = 0 }; foreach (var i in new[] { veil, soft }) RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.Linear); tint = new Border { Background = Look.Page, Opacity = 0 };
+        inner.ClipToBounds = true; inner.Children.Add(veil); inner.Children.Add(soft); inner.Children.Add(tint); inner.Children.Add(splash); inner.Children.Add(card); fade.Tick += delegate { Fade(); };
         host = new Border { Background = Look.Page, Child = inner };
         var all = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); all.Children.Add(bar); all.Children.Add(host); Content = all;
 
         SourceInitialized += delegate
         {
-            frame = new WindowInteropHelper(this).Handle; Look.Backdrop(this, 2, new Look.Margins { T = Px(Bar) }); HwndSource.FromHwnd(frame).AddHook(Frame); Win.SetWindowPos(frame, IntPtr.Zero, 0, 0, 0, 0, 0x37);      // FRAMECHANGED
+            frame = new WindowInteropHelper(this).Handle; Look.Backdrop(this, 2, Look.Whole); HwndSource.FromHwnd(frame).AddHook(Frame); Win.SetWindowPos(frame, IntPtr.Zero, 0, 0, 0, 0, 0x37);      // FRAMECHANGED
             Win.RECT own; if (Places().TryGetValue(app.Package, out own)) PutBack(own, 0); else if (havePlace) PutBack(lastPlace, shift);      // jede App wieder an ihrer eigenen Stelle
             Entries.Tag(frame, app);       // eigene Kennung je App: gehoert in der Taskleiste zur angehefteten App
             Dispatcher.BeginInvoke((Action)Fit, DispatcherPriority.Loaded);
         };
-        LocationChanged += delegate { Place(); }; host.SizeChanged += delegate { Place(); };
+        LocationChanged += delegate { Place(); }; host.SizeChanged += delegate { Place(); if (!dragging) Dispatcher.BeginInvoke((Action)Fit, DispatcherPriority.Loaded); };      // auch beim Andocken
         StateChanged += delegate
         {
-            int top = WindowState == WindowState.Maximized ? Inset() : 0; all.Margin = new Thickness(0, top * 96.0 / GetDpiForWindow(frame), 0, 0); Look.Extend(frame, Px(Bar) + top);
+            int top = WindowState == WindowState.Maximized ? Inset() : 0; all.Margin = new Thickness(0, top * 96.0 / GetDpiForWindow(frame), 0, 0);
             Dispatcher.BeginInvoke((Action)delegate { Place(); Fit(); }, DispatcherPriority.Loaded);
         };
         ContentRendered += delegate { rendered = true; if (device != null && !started) Start(); };
@@ -351,8 +352,7 @@ sealed class CastWindow : Window
             DefWindowProc(h, m, w, l); double[] v = Sizes(); Win.RECT mx;
             Marshal.WriteInt32(l, 24, Px(MinWidth)); Marshal.WriteInt32(l, 28, Px(MinHeight));
             int tw = Marshal.ReadInt32(l, 32) - chromeW, th = Marshal.ReadInt32(l, 36) - chromeH, cw = tw, ch = th;
-            if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); }
-            if (v[0] > 0) cw = Math.Min(cw, (int)(ch * v[0])); else ch = Math.Min(ch, (int)(cw / -v[0]));
+            if (!Fills(v, tw, th)) { if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); } if (v[0] > 0) cw = Math.Min(cw, (int)(ch * v[0])); else ch = Math.Min(ch, (int)(cw / -v[0])); }
             Marshal.WriteInt32(l, 32, Math.Max(cw + chromeW, Px(MinWidth))); Marshal.WriteInt32(l, 36, Math.Max(ch + chromeH, Px(MinHeight)));
             Win.RECT mon, work; Win.MonitorOf(h, out mon, out work);
             if (MaxRect(out mx)) { Marshal.WriteInt32(l, 8, mx.R - mx.L); Marshal.WriteInt32(l, 12, mx.B - mx.T); Marshal.WriteInt32(l, 16, mx.L - mon.L); Marshal.WriteInt32(l, 20, mx.T - mon.T); }
@@ -361,22 +361,31 @@ sealed class CastWindow : Window
         if (m == 0x214 && chromeW >= 0 && Sizes() != null)       // WM_SIZING: beim Ziehen das Seitenverhaeltnis der App einhalten
         {
             double[] v = Sizes(); var rc = (Win.RECT)Marshal.PtrToStructure(l, typeof(Win.RECT)); int e = w.ToInt32(), cw = rc.R - rc.L - chromeW, ch = rc.B - rc.T - chromeH;
-            if (v[1] > 0 && (e == 3 || e == 6)) cw = int.MaxValue;      // feste Groesse: Ziehen an oberer/unterer Kante bestimmt die Hoehe, die Breite folgt
-            else if (v[1] > 0 && (e == 1 || e == 2)) ch = int.MaxValue;
-            if (v[1] > 0) { if (cw == int.MaxValue) cw = (int)(Math.Min(ch, v[2]) * v[0]); if (ch == int.MaxValue) ch = (int)(Math.Min(cw, v[1]) / v[0]); }
+            bool free = Fills(v, cw, ch);
+            if (!free && v[1] > 0 && (e == 3 || e == 6)) cw = int.MaxValue;      // feste Groesse: Ziehen an oberer/unterer Kante bestimmt die Hoehe, die Breite folgt
+            else if (!free && v[1] > 0 && (e == 1 || e == 2)) ch = int.MaxValue;
+            if (!free && v[1] > 0) { if (cw == int.MaxValue) cw = (int)(Math.Min(ch, v[2]) * v[0]); if (ch == int.MaxValue) ch = (int)(Math.Min(cw, v[1]) / v[0]); }
+            // App, die nur grosse Flaechen quer fuellt: ein breites Fenster bleibt an der kleinsten passenden Hoehe stehen, statt ploetzlich schmal zu werden
+            int least = (int)Math.Ceiling(WideDp * Math.Max(Zoom(), dens / 160.0 * cw / limit)) + 1; Win.RECT now; Win.GetWindowRect(h, out now); Win.RECT mon2, room; Win.MonitorOf(h, out mon2, out room);
+            if (v[0] == 1 && !Fills(v, cw, ch) && now.R - now.L - chromeW > now.B - now.T - chromeH && e != 1 && e != 2 && least + chromeH <= room.B - room.T && Fills(v, cw, least)) ch = least;
             Limit(v, ref cw, ref ch, v[1] > 0);
             int nw = cw + chromeW, nh = ch + chromeH;
             if (e == 1 || e == 4 || e == 7) rc.L = rc.R - nw; else rc.R = rc.L + nw;
             if (e == 3 || e == 4 || e == 5) rc.T = rc.B - nh; else rc.B = rc.T + nh;
             Marshal.StructureToPtr(rc, l, false); done = true; return new IntPtr(1);
         }
-        if (m == 0x231) dragging = true; if (m == 0x232) { dragging = false; changed = DateTime.UtcNow; }      // Ziehen beginnt/endet
+        if (m == 0xA1) { int hit = w.ToInt32(); edge = hit >= 10 && hit <= 17; }      // Maustaste auf einem Rand (nicht auf der Titelleiste)
+        if (m == 0x231)       // Ziehen beginnt: das Bild jetzt aufnehmen, solange sich noch nichts bewegt
+        {
+            dragging = true; sizing = edge; if (edge && live && !restricted && !covered && alpha > .95) { Forget(); Snapshot(); early = sharpNow != null; } edge = false;
+        }
+        if (m == 0x232) { dragging = sizing = false; Forget(); changed = DateTime.UtcNow; Dispatcher.BeginInvoke((Action)delegate { Fit(); Place(); }, DispatcherPriority.Loaded); }
         if (m == 0x2E0)       // WM_DPICHANGED: Monitor mit anderer Skalierung
         {
 
             Dispatcher.BeginInvoke((Action)delegate
             {
-                if (!IsLoaded) return; bool max = WindowState == WindowState.Maximized; Look.Extend(frame, Px(Bar) + (max ? Inset() : 0));
+                if (!IsLoaded) return;
                 Place(); Fit();
             }, DispatcherPriority.Loaded);
         }
@@ -420,61 +429,102 @@ sealed class CastWindow : Window
     int[] ToPhone(int pw, int ph) { int w, h; Scale(pw, ph, zoomNow, dens, limit, out w, out h); if (w != sentW || h != sentH) { sentW = w; sentH = h; sized = DateTime.UtcNow; } return new[] { w, h }; }
     void Resize()
     {
+        if (sizing && covered) { resize.Start(); return; }
         if (!live || link == null || WindowState == WindowState.Minimized) return;
         int w, h; Wanted(out w, out h); if (w == sentW && h == sentH) return; if (link.Send(w, h)) { sentW = w; sentH = h; sized = DateTime.UtcNow; }
     }
     // scrcpy passt sein Fenster nach einem Groessenwechsel selbst an: wieder genau in den Rahmen legen
     void Stay()
     {
-        if (!live || restricted || WindowState == WindowState.Minimized) return;
+        if (!live || restricted || held || sizing && covered || WindowState == WindowState.Minimized) return;
         Win.RECT q; Win.GetWindowRect(stream, out q); Int32Rect a = Area(); if (q.L != a.X || q.T != a.Y || q.R - q.L != a.Width || q.B - q.T != a.Height) Place();
     }
     int shapeW, shapeH, shapeC;
     void Place()
     {
-        if (IsLoaded && frame != IntPtr.Zero && WindowState == WindowState.Normal && !IsIconic(frame)) { Win.RECT q; Win.GetWindowRect(frame, out q); if (!IsWindowArranged(frame) && q.L > -30000 && q.T > -30000) normal = q;      /* nie die versteckte Lage eines minimierten Fensters merken */ Int32Rect a = Area(); chromeW = q.R - q.L - a.Width; chromeH = q.B - q.T - a.Height; }
+        if (IsLoaded && frame != IntPtr.Zero && WindowState == WindowState.Normal && !IsIconic(frame)) { Win.RECT q; Win.GetWindowRect(frame, out q); if (!IsWindowArranged(frame) && q.L > -30000 && q.T > -30000) normal = q;      /* nie die versteckte Lage eines minimierten Fensters merken */ chromeW = 2 * Inset(); chromeH = Px(Bar) + Inset(); }      // Rahmen um das Bild; nicht aus Area() messen, die haengt beim Skalieren kurz nach
         if (!live || WindowState == WindowState.Minimized || !IsLoaded) return;
         zoomNow = Zoom(); int ww, wh; Wanted(out ww, out wh); if (ww != sentW || wh != sentH) { resize.Stop(); resize.Start(); }
         if (restricted) { veilW = 0; return; }
         Int32Rect r = Area(); if (r.Width != veilW || r.Height != veilH) { if (veilW > 0) Cover(); veilW = r.Width; veilH = r.Height; }
+        if (held)
+        {   // noch sichtbar: nur mitnehmen und beim Verkleinern zuschneiden. Seine Groesse aendert sich erst, wenn es ausgeblendet ist, sonst laege ein halb schwarzes Bild ueber dem Schleier
+            Win.SetWindowPos(stream, IntPtr.Zero, r.X, r.Y, 0, 0, 0x1 | 0x4 | 0x10 | 0x4000); if (r.Width < shapeW || r.Height < shapeH) { SetWindowRgn(stream, CreateRoundRectRgn(0, -2 * Px(8), r.Width + 1, r.Height + 1, 2 * Px(8), 2 * Px(8)), true); shapeC = -1; }
+            return;
+        }
+        if (sizing && covered) return;      // unsichtbar: erst nach dem Loslassen anpassen, sonst bremst es das Ziehen
         Win.SetWindowPos(stream, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, 0x4 | 0x10 | 0x4000);      // NOZORDER | NOACTIVATE | ASYNCWINDOWPOS
         int c = WindowState == WindowState.Maximized || IsWindowArranged(frame) ? 0 : Px(8); if (r.Width == shapeW && r.Height == shapeH && c == shapeC) return; shapeW = r.Width; shapeH = r.Height; shapeC = c;
         SetWindowRgn(stream, c == 0 ? IntPtr.Zero : CreateRoundRectRgn(0, -2 * c, r.Width + 1, r.Height + 1, 2 * c, 2 * c), true);      // unten rund wie das Windows-Fenster
     }
     // Groessenwechsel: Bis das Handy in der neuen Groesse gezeichnet hat, liegt das letzte Bild weich unscharf im Fenster, in der Mitte das App-Symbol.
-    readonly Image veil; readonly Border tint; readonly System.Windows.Media.Effects.BlurEffect blur = new System.Windows.Media.Effects.BlurEffect { Radius = 0, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
+    // Weichgezeichnet wird nur einmal je Aufnahme: ein BlurEffect rechnete bei jedem Schritt neu, das Fenster folgte der Maus dann nur halb so oft wie ein normales.
+    readonly Image veil, soft; readonly Border tint; BitmapSource sharpNow, softNow; bool early, edge;
     readonly DispatcherTimer fade = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
-    int veilW, veilH; bool covered, dragging; double alpha = 1; volatile int texW, texH; DateTime changed, texAt; Stopwatch step = new Stopwatch();
+    int veilW, veilH; bool covered, dragging, sizing, held; double alpha = 1; volatile int texW, texH; DateTime changed, texAt; Stopwatch step = new Stopwatch();
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
     void Cover()
     {
         changed = DateTime.UtcNow; if (covered) return;
-        if (alpha > .95) veil.Source = Snapshot();      // sonst liegt das vorige Bild noch darunter
-        covered = true; alpha = 0; veil.Visibility = Visibility.Visible;
-        int seen2 = 0; EventHandler drawn = null; drawn = delegate { if (++seen2 < 3) return; CompositionTarget.Rendering -= drawn; if (covered) SetLayeredWindowAttributes(stream, 0, 0, 2); }; CompositionTarget.Rendering += drawn;      // erst ausblenden, wenn die Momentaufnahme wirklich gezeichnet ist
-        Soften(28, .45, 160); step.Restart(); fade.Start();
+        if (alpha > .95) { if (!early) Snapshot(); veil.Source = sharpNow; soft.Source = softNow; } Forget();      // sonst liegt das vorige Bild noch darunter
+        covered = held = true; alpha = 0; veil.Visibility = Visibility.Visible;
+        int seen2 = 0; EventHandler drawn = null; drawn = delegate { if (++seen2 < 3) return; CompositionTarget.Rendering -= drawn; held = false; if (!live) return; if (covered) SetLayeredWindowAttributes(stream, 0, 0, 2); Place(); }; CompositionTarget.Rendering += drawn;      // erst ausblenden, wenn die Momentaufnahme wirklich gezeichnet ist
+        Soften(1, .45, 160); step.Restart(); fade.Start();
     }
-    void Soften(double radius, double shade, int ms)
+    void Forget() { early = false; sharpNow = softNow = null; }
+    void Clear() { veil.Source = soft.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
+    void Soften(double blurred, double shade, int ms)
     {
         var t = new Duration(TimeSpan.FromMilliseconds(ms)); var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        blur.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, new DoubleAnimation(radius, t) { EasingFunction = ease }); tint.BeginAnimation(OpacityProperty, new DoubleAnimation(shade, t) { EasingFunction = ease });
+        soft.BeginAnimation(OpacityProperty, new DoubleAnimation(blurred, t) { EasingFunction = ease }); tint.BeginAnimation(OpacityProperty, new DoubleAnimation(shade, t) { EasingFunction = ease });
         splash.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, t) { EasingFunction = ease });
     }
-    BitmapSource Snapshot()
+    void Snapshot()
     {
         try
         {
-            Win.RECT q; Win.GetWindowRect(stream, out q); int w = q.R - q.L, h = q.B - q.T; if (w < 8 || h < 8) return null;
+            Win.RECT q; Win.GetWindowRect(stream, out q); int w = q.R - q.L, h = q.B - q.T; if (w < 32 || h < 32) return;
             using (var big = new System.Drawing.Bitmap(w, h)) using (var small = new System.Drawing.Bitmap(w / 2, h / 2))
             {
                 using (var g = System.Drawing.Graphics.FromImage(big)) { IntPtr dc = g.GetHdc(); PrintWindow(stream, dc, 2); g.ReleaseHdc(dc); }
                 using (var g = System.Drawing.Graphics.FromImage(small)) g.DrawImage(big, 0, 0, w / 2, h / 2);
-                IntPtr b = small.GetHbitmap(); try { var s = Imaging.CreateBitmapSourceFromHBitmap(b, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); s.Freeze(); return s; } finally { DeleteObject(b); }
+                sharpNow = Source(small); using (var tiny = Scaled(small, w / 8, h / 8)) { Smooth(tiny); using (var even = Scaled(tiny, w / 3, h / 3)) softNow = Source(even); }
             }
         }
-        catch (Exception ex) { Tools.Log("Momentaufnahme: " + ex.Message); return null; }
+        catch (Exception ex) { Tools.Log("Momentaufnahme: " + ex.Message); }
+    }
+    static BitmapSource Source(System.Drawing.Bitmap m)
+    {
+        IntPtr b = m.GetHbitmap(); try { var s = Imaging.CreateBitmapSourceFromHBitmap(b, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); s.Freeze(); return s; } finally { DeleteObject(b); }
+    }
+    static System.Drawing.Bitmap Scaled(System.Drawing.Bitmap m, int w, int h)
+    {
+        var o = new System.Drawing.Bitmap(w, h);
+        using (var g = System.Drawing.Graphics.FromImage(o)) using (var a = new System.Drawing.Imaging.ImageAttributes())
+        {   // am Rand gespiegelt weiterrechnen, sonst wird er dunkel
+            a.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY); g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.DrawImage(m, new System.Drawing.Rectangle(0, 0, w, h), 0, 0, m.Width, m.Height, System.Drawing.GraphicsUnit.Pixel, a);
+        }
+        return o;
+    }
+    // Weichzeichnen: zweimal der Mittelwert ueber 5 Punkte, waagerecht und senkrecht
+    static void Smooth(System.Drawing.Bitmap m)
+    {
+        int w = m.Width, h = m.Height; var d = m.LockBits(new System.Drawing.Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        var p = new byte[w * h * 4]; var q = new byte[p.Length]; Marshal.Copy(d.Scan0, p, 0, p.Length);
+        for (int pass = 0; pass < 4; pass++)
+        {
+            bool across = pass % 2 == 0;
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) for (int c = 0; c < 4; c++)
+                    {
+                        int sum = 0; for (int k = -2; k <= 2; k++) { int xx = across ? Math.Max(0, Math.Min(w - 1, x + k)) : x, yy = across ? y : Math.Max(0, Math.Min(h - 1, y + k)); sum += p[(yy * w + xx) * 4 + c]; }
+                        q[(y * w + x) * 4 + c] = (byte)(sum / 5);
+                    }
+            var t = p; p = q; q = t;
+        }
+        Marshal.Copy(p, 0, d.Scan0, p.Length); m.UnlockBits(d);
     }
     void Fade()
     {
@@ -491,10 +541,14 @@ sealed class CastWindow : Window
             covered = false; Tools.Log("neue Groesse da nach " + (int)idle + " ms" + (fits ? "" : " (Wartezeit abgelaufen)"));
         }
         alpha = Math.Min(1, alpha + dt / 200); SetLayeredWindowAttributes(stream, 0, (byte)Math.Round(255 * alpha), 2);
-        if (alpha >= 1) { fade.Stop(); veil.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
+        if (alpha >= 1) { fade.Stop(); Clear(); }
     }
-    // Wie gross Android eine App zeichnet, gemessen an den Raendern, die es selbst setzt. Je App: { Seitenverhaeltnis, hoechste Breite, hoechste Hoehe }
-    // Seitenverhaeltnis >0: Breite <= Hoehe * Wert (App nur im Hochformat), <0: Hoehe <= Breite / -Wert; Breite/Hoehe > 0: feste Groesse (App laesst sich nicht skalieren)
+    // Wie gross Android eine App zeichnet, gemessen an den Raendern, die es selbst setzt. Je App: { Seitenverhaeltnis, hoechste Breite, hoechste Hoehe, immer }
+    // Seitenverhaeltnis >0: Breite <= Hoehe * Wert, <0: Hoehe <= Breite / -Wert; Breite/Hoehe > 0: feste Groesse (App laesst sich nicht skalieren)
+    // 1 = App nur im Hochformat: sie fuellt jede Flaeche, die nicht breiter als hoch ist (-1: nur im Querformat, umgekehrt). In einer falsch liegenden
+    // Flaeche W x H zeichnet Android sie nur H * H / W breit; dieses Verhaeltnis haengt also allein vom Fenster ab und taugt nicht als Grenze.
+    // Ab 600 dp kurzer Seite setzt Android die Vorgabe bei den meisten Apps ausser Kraft. immer = 1: bei dieser App nicht.
+    const int WideDp = 600;
     static Dictionary<string, double[]> fits; static readonly string FitFile = Path.Combine(Tools.Data, "groesse.txt");
     static double[] FitOf(string p)
     {
@@ -505,8 +559,9 @@ sealed class CastWindow : Window
             {
                 if (File.Exists(FitFile)) foreach (string l in File.ReadAllLines(FitFile))
                     {
-                        string[] x = l.Split('\t'); if (x.Length != 4) continue; var v = new double[3]; bool ok = true;
-                        for (int i = 0; i < 3; i++) ok &= double.TryParse(x[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]);
+                        string[] x = l.Split('\t'); if (x.Length != 4 && x.Length != 5) continue; var v = new double[4]; bool ok = true;
+                        for (int i = 0; i < x.Length - 1; i++) ok &= double.TryParse(x[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]);
+                        if (x.Length == 4) { if (v[1] > 0) continue; v[0] = Math.Sign(v[0]); }      // fruehere Fassung: Werte aus einem einzelnen Fenster, feste Groessen neu lernen
                         if (ok && v[0] != 0) fits[x[0]] = v;
                     }
             }
@@ -518,24 +573,42 @@ sealed class CastWindow : Window
     void Learn(string p, int bw, int bh, int dw, int dh)
     {
         bool narrow = bw < dw - 6, low = bh < dh - 6; if (!narrow && !low) return;      // duenne Raender beim Verkleinern zaehlen nicht
-        double[] v = narrow && low ? new double[] { (double)bw / bh, Math.Round(bw / Zoom()), Math.Round(bh / Zoom()) } : narrow ? new double[] { (double)bw / bh, 0, 0 } : new double[] { -(double)bw / bh, 0, 0 };
-        double[] old = FitOf(p);
+        double[] old = FitOf(p), v; double z = Zoom(), always = ShortDp(dw, dh) >= WideDp || old != null && old[3] == 1 && Math.Sign(old[0]) == (narrow ? 1 : -1) ? 1 : 0;
+        if (narrow && low)
+        {   // verkleinert uebertragenes Bild: nur das Verhaeltnis stimmt, sonst wuerde die Grenze mit jedem Mal kleiner
+            bool whole = !Shrunk(dw, dh); if (!whole && old != null && old[1] > 0) return;
+            v = new double[] { (double)bw / bh, whole ? Math.Round(bw / z) : 0, whole ? Math.Round(bh / z) : 0, always };
+        }
+        else if (narrow ? dw > dh : dh > dw) v = new double[] { narrow ? 1 : -1, 0, 0, always };
+        else v = new double[] { narrow ? (double)bw / bh : -(double)bw / bh, 0, 0, always };      // Raender trotz passender Lage: die App behaelt ihr eigenes Verhaeltnis
         if (old != null && old[1] > 0 && v[1] == 0) return;     // feste Groesse bleibt fest
-        if (old != null && Math.Sign(old[0]) == Math.Sign(v[0]) && Math.Abs(old[0] - v[0]) < .015 && Math.Abs(old[1] - v[1]) < 4 && Math.Abs(old[2] - v[2]) < 4) return;
-        fits[p] = v; Tools.Log("Groesse " + p + ": " + v[0].ToString("0.000", CultureInfo.InvariantCulture) + (v[1] > 0 ? ", hoechstens " + v[1] + "x" + v[2] : ""));
-        try { File.WriteAllLines(FitFile, fits.Select(x => x.Key + "\t" + string.Join("\t", x.Value.Select(d => d.ToString("0.####", CultureInfo.InvariantCulture)).ToArray())).ToArray()); } catch { }
+        if (old != null && Math.Sign(old[0]) == Math.Sign(v[0]) && Math.Abs(old[0] - v[0]) < .015 && Math.Abs(old[1] - v[1]) < 4 && Math.Abs(old[2] - v[2]) < 4 && old[3] == v[3]) return;
+        Store(p, v);
         if (p == app.Package) Fit();
     }
+    static void Store(string p, double[] v)
+    {
+        fits[p] = v; Tools.Log("Groesse " + p + ": " + v[0].ToString("0.000", CultureInfo.InvariantCulture) + (v[1] > 0 ? ", hoechstens " + v[1] + "x" + v[2] : "") + (v[3] == 0 ? ", nur unter " + WideDp + " dp" : ""));
+        try { File.WriteAllLines(FitFile, fits.Select(x => x.Key + "\t" + string.Join("\t", x.Value.Select(d => d.ToString("0.####", CultureInfo.InvariantCulture)).ToArray())).ToArray()); } catch { }
+    }
+    // Unter 600 dp frieren manche Apps in der Groesse ein, die sie gerade haben. Fuellen sie wieder ein grosses Fenster (oder starten neu), gilt das nicht mehr.
+    static void Thaw(string p) { double[] v = FitOf(p); if (v != null && v[3] == 0 && (v[1] > 0 || Math.Abs(v[0]) != 1)) Store(p, new double[] { Math.Sign(v[0]), 0, 0, 0 }); }
     // groesste erlaubte Bildflaeche in einem Rahmen von cw x ch (Pixel)
     // feste Groessen sind fuer 100 % gespeichert: auf die Windows-Skalierung dieses Fensters umrechnen
     double Zoom() { uint d = frame == IntPtr.Zero ? 0 : GetDpiForWindow(frame); return d == 0 ? 1 : d / 96.0; }
-    double[] Sizes() { double[] v = FitOf(app.Package); if (v == null) return null; double z = Zoom(); return new double[] { v[0], Math.Round(v[1] * z), Math.Round(v[2] * z) }; }
-    static void Limit(double[] v, ref int cw, ref int ch, bool exact)
+    double[] Sizes() { double[] v = FitOf(app.Package); if (v == null) return null; double z = Zoom(); return new double[] { v[0], Math.Round(v[1] * z), Math.Round(v[2] * z), v[3] }; }
+    // kurze Seite des Handy-Bildschirms (dp), den eine Bildflaeche von cw x ch Pixeln bekommt
+    int ShortDp(int cw, int ch) { int w, h; Scale(cw, ch, Zoom(), dens, limit, out w, out h); return Math.Min(w, h) * 160 / dens; }
+    bool Shrunk(int cw, int ch) { int w, h; Scale(cw, ch, Zoom(), dens, limit, out w, out h); return Math.Max(w, h) < Math.Max(cw, ch) * dens / 160.0 / Zoom() - 4; }
+    bool Fills(double[] v, int cw, int ch) { return v[3] == 0 && ShortDp(cw, ch) >= WideDp; }
+    void Limit(double[] v, ref int cw, ref int ch, bool exact)
     {
+        if (Fills(v, cw, ch)) return;
         if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); }
         double q = v[0];
         if (q > 0) { if (cw > ch * q) cw = (int)(ch * q); else if (exact && ch > cw / q) ch = (int)(cw / q); }
         else { if (ch > cw / -q) ch = (int)(cw / -q); else if (exact && cw > ch * -q) cw = (int)(ch * -q); }
+        int least = Px(MinWidth) - 2 * Inset(); if (q > 0 && q < 1 && cw < least) { cw = least; ch = (int)(cw / q); }      // schmaler wird das Fenster nicht: dann entsprechend hoeher, statt Raender zu zeigen
     }
     // Maximiert: so gross wie moeglich ohne schwarze Raender, mittig im Arbeitsbereich (Fensterkoordinaten samt unsichtbarem Rand)
     bool MaxRect(out Win.RECT res)
@@ -551,10 +624,10 @@ sealed class CastWindow : Window
         double[] v = Sizes(); if (v == null || frame == IntPtr.Zero || !IsLoaded || WindowState == WindowState.Minimized) return;
         Win.RECT wr; Win.GetWindowRect(frame, out wr);
         if (WindowState == WindowState.Maximized) { Win.RECT m; if (MaxRect(out m) && (m.L != wr.L || m.R != wr.R || m.T != wr.T || m.B != wr.B)) Win.SetWindowPos(frame, IntPtr.Zero, m.L, m.T, m.R - m.L, m.B - m.T, 0x4 | 0x10); return; }
-        if (IsWindowArranged(frame)) return;
-        Int32Rect a = Area(); int cw = a.Width, ch = a.Height; Limit(v, ref cw, ref ch, v[1] > 0);
-        if (Math.Abs(cw - a.Width) <= 2 && Math.Abs(ch - a.Height) <= 2) return;
-        int w = wr.R - wr.L - (a.Width - cw), h = wr.B - wr.T - (a.Height - ch);
+        if (dragging) return;      // beim Ziehen gilt WM_SIZING
+        int fw = 2 * Inset(), fh = Px(Bar) + Inset(), aw = wr.R - wr.L - fw, ah = wr.B - wr.T - fh, cw = aw, ch = ah; Limit(v, ref cw, ref ch, v[1] > 0);
+        if (Math.Abs(cw - aw) <= 2 && Math.Abs(ch - ah) <= 2) return;
+        int w = cw + fw, h = ch + fh;
         Win.SetWindowPos(frame, IntPtr.Zero, wr.L + (wr.R - wr.L - w) / 2, wr.T + (wr.B - wr.T - h) / 2, w, h, 0x4 | 0x10); Tools.Log("Fenster angepasst: " + cw + "x" + ch);
     }
     // ---- Verbindung zum Handy. Ohne Handy zeigt das Fenster einen Hinweis und wartet, bis der Hub es wieder verbindet.
@@ -579,7 +652,7 @@ sealed class CastWindow : Window
     void Lose()
     {
         if (closed || !started) return; quick = wasLive && since.ElapsedMilliseconds > 10000 ? 0 : quick + 1;
-        gen++; started = live = false; poll.Stop(); focus.Stop(); resize.Stop(); fade.Stop(); covered = false; alpha = 1; veil.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); title.Opacity = 1; display = -1; stream = IntPtr.Zero;
+        gen++; started = live = false; poll.Stop(); focus.Stop(); resize.Stop(); fade.Stop(); covered = held = false; alpha = 1; Forget(); Clear(); title.Opacity = 1; display = -1; stream = IntPtr.Zero;
         Process ev = events, p = proc; events = null; proc = null; foreach (Process q in new[] { ev, p }) if (q != null) try { q.Kill(); } catch { }
         Tools.Log("Verbindung unterbrochen"); Wait(Auto ? "lost" : "failed"); if (Dropped != null) Dropped();
     }
@@ -619,14 +692,20 @@ sealed class CastWindow : Window
     void Start()
     {
         started = true; int g = gen; Device dv = device; Interlocked.Increment(ref Starting);
-        Int32Rect r = Area(); double s = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; var sw = Stopwatch.StartNew(); AppInfo first = app; string page = Look.Page.ToString().Substring(3);
+        Int32Rect r = Area(); double s = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; var sw = Stopwatch.StartNew(); AppInfo first = app; double[] full = null; Thaw(first.Package); double[] keep = FitOf(first.Package);
+        if (keep != null && keep[1] > 0)
+        {   // Diese App behaelt die Groesse, in der sie startet: immer in Handygroesse starten, auch wenn das Fenster gerade klein ist
+            Win.RECT mon, work; Win.MonitorOf(frame, out mon, out work); double fh = Math.Min(952 * s, work.B - work.T - Px(Bar) - Inset()), fw = Math.Min(427 * s, fh * .449);
+            full = new[] { fw, fh }; Store(first.Package, new double[] { fw / fh, Math.Round(fw / s), Math.Round(fh / s), 1 }); Fit(); r = Area();
+        }
+        string page = Look.Page.ToString().Substring(3);
         var picture = new ManualResetEvent(false);
         ThreadPool.QueueUserWorkItem(delegate
         {
           try
           {
             Fresh(dv, new[] { first.Package }, 1);      // laeuft die App im Hintergrund noch mit der Handy-Dichte: neu starten
-            int k = dens = Density(dv), nw, nh; Scale(r.Width, r.Height, s, k, limit, out nw, out nh); sentW = nw; sentH = nh; zoomNow = s; var lk = link = new SizeLink(ToPhone);
+            int k = dens = Density(dv), nw, nh; Scale(full != null ? (int)full[0] : r.Width, full != null ? (int)full[1] : r.Height, s, k, limit, out nw, out nh); sentW = nw; sentH = nh; zoomNow = s; var lk = link = new SizeLink(ToPhone);
             string args = string.Format(CultureInfo.InvariantCulture, "-s {0} --new-display={1}x{2}/{3} --flex-display --render-fit=stretched --tunnel-host=127.0.0.1 --tunnel-port={7} --port={8} --no-vd-system-decorations --keep-active --no-audio --keyboard=sdk --display-ime-policy=hide " +
                 "--mouse-bind=++b-:++++ --background-color={4} --start-app={5} --window-title=\"{6}\" --window-borderless --window-x=-20000 --window-y=0",
                 dv.Target, nw, nh, k, page, first.Package, first.Name.Replace("\"", ""), lk.Port, lk.AdbPort);
@@ -779,6 +858,7 @@ sealed class CastWindow : Window
                     AppInfo t = top.Success ? lookup(top.Groups[1].Value) : null; if (t != null && t.Package != app.Package) Show(t);
                     if (shown && !secure) everFree = true;
                     if (secure && !everFree && !told && app.Package == first) { told = true; if (ProtectedAtStart != null) ProtectedAtStart(app.Package); }      // schon die erste Seite ist geschuetzt: kuenftig kein Eintrag
+                    if (shown && top.Success && lb.Success && bw == 0 && !restricted) { Int32Rect big = Area(); if (texW > 0 && ShortDp(big.Width, big.Height) >= WideDp && (DateTime.UtcNow - sized).TotalSeconds > 1.5) Thaw(top.Groups[1].Value); }
                     if (bw > 0 && top.Success && !restricted && WindowState != WindowState.Minimized) { Int32Rect ar = Area(); int aw, ah; Wanted(out aw, out ah); if (aw == sentW && ah == sentH && (DateTime.UtcNow - sized).TotalSeconds > 1.5) Learn(top.Groups[1].Value, (int)Math.Round((double)bw * ar.Width / sentW), (int)Math.Round((double)bh * ar.Height / sentH), ar.Width, ar.Height); }
                     if (!judged && !shown && since.ElapsedMilliseconds < 4000) return;      // Bild erst zeigen, wenn klar ist, was die App zeigt
                     string w = prompt || gate ? "app" : phoneLocked ? "phone" : secure ? "secure" : ""; bool hide = w != "";
