@@ -206,7 +206,7 @@ sealed class CastWindow : Window
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int i, uint dpi);
-    public string Package { get { return app.Package; } }
+    public string Package { get { return app.Package; } } public Device Phone { get { return device; } }
 
     public CastWindow(AppInfo a, Func<string, AppInfo> find, double shift)
     {
@@ -827,7 +827,7 @@ sealed class CastWindow : Window
                 if (mine != gen) return;
                 if (!r.Contains("@@E"))
                 {   // faellt das WLAN lautlos aus, merkt scrcpy es erst spaet: hier zaehlt die ausbleibende Antwort
-                    if (++misses >= 2 && live) { if (dv.Alive()) misses = 0; else Dispatcher.BeginInvoke((Action)delegate { if (mine == gen) Lose(); }); }
+                    if ((++misses >= 2 || !dv.Reachable()) && live) { if (dv.Alive()) misses = 0; else Dispatcher.BeginInvoke((Action)delegate { if (mine == gen) Lose(); }); }
                     return;
                 }
                 misses = 0;
@@ -918,8 +918,8 @@ sealed class Toast
 sealed class Hub
 {
     readonly Dispatcher ui = Dispatcher.CurrentDispatcher; readonly List<CastWindow> casts = new List<CastWindow>();
-    List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, loud, checking; Process audio; volatile int open;
-    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; DateTime tried, looked = DateTime.UtcNow, listed;
+    List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, again, listing, loud, checking; Process audio; volatile int open;
+    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed;
     public bool Sound; public Toast Note; public Action Changed; public bool Connected { get { return device != null; } }
     static string CacheFile { get { return Path.Combine(Tools.Data, "apps.txt"); } }
 
@@ -934,42 +934,44 @@ sealed class Hub
         CastWindow.ProtectedAtStart += delegate (string p) { ui.BeginInvoke((Action)delegate { AppInfo a = apps.FirstOrDefault(x => x.Package == p); if (a != null && a.Version != "") { Check.Mark(a, Check.Secure); SyncStart(); } }); };
         beat.Tick += delegate { Beat(); }; beat.Start(); Connect(false);
         // PC wacht auf oder das Netz wechselt: gleich nachsehen
-        Action soon = delegate { ui.BeginInvoke((Action)delegate { tried = looked = DateTime.MinValue; }); };
+        Action soon = delegate { ui.BeginInvoke((Action)delegate { tried = looked = DateTime.MinValue; Device.Hurry(); Beat(); }); };
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { soon(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += delegate (object o, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) soon(); };
     }
-    // Wartet ein Fenster auf das Handy, wird alle 5 s gesucht, sonst einmal pro Minute
+    // Wartet ein Fenster auf das Handy, wird alle 5 s gesucht, sonst einmal pro Minute; kurz nach einem Abriss haeufiger
     void Beat()
     {
         if (connecting) return; DateTime now = DateTime.UtcNow;
-        if (device == null) { if (casts.Any(w => w.Waiting && w.Auto) || (now - tried).TotalSeconds > 60) Connect(false); return; }
+        if (device == null) { bool waits = casts.Any(w => w.Waiting && w.Auto); if ((now - tried).TotalSeconds > (Device.Hurried ? (waits ? 1 : 10) : waits ? 5 : 60)) Connect(false); return; }
         foreach (CastWindow w in casts.Where(c => c.Waiting && c.Auto && !c.Checking).ToArray()) w.Attach(device);
         if (casts.Count == 0 && (now - looked).TotalSeconds > 60) CheckDevice();
     }
     public string State { get { return device != null ? device.Model + Lang.T(" verbunden", " connected") : connecting && loud ? Lang.T("Verbinde mit dem Handy …", "Connecting to your phone …") : Lang.T("Handy nicht verbunden", "Phone not connected"); } }
     void Tell() { if (Changed != null) Changed(); }
 
-    public void Connect(bool tell)
+    // now: auf Knopfdruck oder nach einem Abriss. Laeuft schon eine Suche, folgt sofort noch eine, falls sie nichts findet.
+    public void Connect(bool tell, bool now = false)
     {
-        if (tell) loud = true; if (connecting) { Tell(); return; } connecting = true; tried = DateTime.UtcNow; Tell();
+        if (tell) loud = true; if (tell || now) { Device.Hurry(); again = connecting; } if (connecting) { Tell(); return; } connecting = true; tried = DateTime.UtcNow; Tell();
         ThreadPool.QueueUserWorkItem(delegate
         {
             Device d = null;
-            try { lock (CastWindow.StartLock) d = Device.Find(); } catch (Exception ex) { Tools.Log("Verbinden: " + ex.Message); }
+            try { d = Device.Find(); } catch (Exception ex) { Tools.Log("Verbinden: " + ex.Message); }      // ohne StartLock: ein haengender Start an der alten Verbindung darf die Suche nicht aufhalten
             bool known = d != null || Device.Known(), list = false;
             ui.Invoke((Action)delegate
             {
-                device = d; looked = DateTime.UtcNow; tell |= loud; loud = false;
+                connecting = false; if (d == null && again) { Connect(false, true); return; }
+                again = false; device = d; looked = DateTime.UtcNow; tell |= loud; loud = false;
                 if (d == null)
                 {
-                    connecting = false; Tell(); foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Wait(known ? "offline" : "nophone");
+                    Tell(); foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Wait(known ? "offline" : "nophone");
                     if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, 5);
                     return;
                 }
                 foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
-                list = tell || (DateTime.UtcNow - listed).TotalMinutes > 10; UpdateAudio(); Tell();
+                list = !listing && (tell || (DateTime.UtcNow - listed).TotalMinutes > 10); listing |= list; UpdateAudio(); Tell();
                 if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu."), null, null, 5);
-                if (!list) { connecting = false; StartCheck(); }
+                if (!list) StartCheck();
             });
             if (!list) return;
             for (int i = 0; i < 150 && Thread.VolatileRead(ref CastWindow.Starting) > 0; i++) Thread.Sleep(100);      // wartende Fenster haben Vorrang vor der App-Liste
@@ -992,7 +994,7 @@ sealed class Hub
                 }
             }
             catch (Exception ex) { Tools.Log("Liste: " + ex.Message); }
-            ui.BeginInvoke((Action)delegate { connecting = false; Tell(); Tools.Log("bereit"); SyncStart(); StartCheck(); });
+            ui.BeginInvoke((Action)delegate { listing = false; Tell(); Tools.Log("bereit"); SyncStart(); StartCheck(); });
         });
     }
 
@@ -1004,7 +1006,7 @@ sealed class Hub
     }
     void StartCheck()
     {
-        if (checking || device == null || open > 0) return; checking = true; Device d = device; var list = apps.ToList(); int round = 0;
+        if (checking || listing || device == null || open > 0) return; checking = true; Device d = device; var list = apps.ToList(); int round = 0;
         ThreadPool.QueueUserWorkItem(delegate
         {
             bool any = false;
@@ -1023,8 +1025,8 @@ sealed class Hub
         CastWindow w = casts.FirstOrDefault(c => c.Package == a.Package); if (w != null) { w.Switch(a); if (w.Waiting && device == null) Connect(false); return; }
         w = new CastWindow(a, p => apps.FirstOrDefault(x => x.Package == p), casts.Count > 0 ? 32 : 0); casts.Add(w); open = casts.Count;
         w.Closed += delegate { casts.Remove(w); open = casts.Count; UpdateAudio(); Tools.Log("Fenster geschlossen"); if (casts.Count == 0) CheckDevice(); };
-        w.Retry += delegate { if (device != null) Reach(w); else Connect(false); };
-        w.Dropped += delegate { device = null; UpdateAudio(); Tell(); if (w.Auto) Connect(false); };
+        w.Retry += delegate { if (device != null) Reach(w); else Connect(false, true); };
+        w.Dropped += delegate { if (device != null && w.Phone != device) { Beat(); return; } device = null; Device.Hurry(); UpdateAudio(); Tell(); if (w.Auto) Connect(false); };      // schon neu verbunden: nur dieses Fenster nachziehen
         if (device == null) w.Wait("connecting"); w.Show(); w.Activate();
         if (device == null) Connect(false); else { Reach(w); UpdateAudio(); }
     }
@@ -1039,7 +1041,7 @@ sealed class Hub
             {
                 w.Checking = false; if (there && device == d) { w.Attach(d); return; }
                 if (device == d) { device = null; UpdateAudio(); Tell(); } if (device != null) { w.Attach(device); return; }
-                w.Wait("connecting"); Connect(false);
+                w.Wait("connecting"); Connect(false, true);
             });
         });
     }
@@ -1049,7 +1051,7 @@ sealed class Hub
         ThreadPool.QueueUserWorkItem(delegate
         {
             bool there = d.Alive();
-            ui.BeginInvoke((Action)delegate { if (device != d) return; if (!there) { device = null; Tell(); } else StartCheck(); });      // Pruefung fortsetzen, wenn keine App mehr offen ist
+            ui.BeginInvoke((Action)delegate { if (device != d) return; if (!there) { device = null; Device.Hurry(); Tell(); Connect(false); } else StartCheck(); });      // Pruefung fortsetzen, wenn keine App mehr offen ist
         });
     }
 

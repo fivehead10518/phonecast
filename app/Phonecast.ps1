@@ -163,7 +163,9 @@ function Get-NetworkTargets {
 
 function Test-Reachable([string]$ip) {
     # Ping wirft eine Ausnahme statt „nicht erreichbar“, wenn der PC selbst kein Netz hat
-    try { return (New-Object System.Net.NetworkInformation.Ping).Send($ip, 800).Status -eq 'Success' } catch { return $false }
+    try { if ((New-Object System.Net.NetworkInformation.Ping).Send($ip, 800).Status -eq 'Success') { return $true } } catch { }
+    # Android beantwortet Pings im Stromsparen oft nicht (gemessen: 1 von 15), die Frage nach der Hardware-Adresse schon
+    return [WinNative.Win]::AnswersArp($ip)
 }
 
 # Kabelloses Debugging: Android wählt den Port nach jedem Einschalten von WLAN/Debugging zufällig (30000-50000),
@@ -181,7 +183,7 @@ function Find-WirelessDebugging([string]$ip) {
         Start-Sleep -Milliseconds 600
         $open = @($probes | Where-Object { $_.Task -and $_.Task.Status -eq 'RanToCompletion' } | ForEach-Object { $_.Port })
         $probes | ForEach-Object { $_.Client.Close() }
-        foreach ($p in $open) { $s = Connect-Device "${ip}:$p"; if ($s) { return @("${ip}:$p", $s) } }
+        foreach ($p in $open) { if (-not [WinNative.Win]::SpeaksAdb($ip, $p)) { continue }; $s = Connect-Device "${ip}:$p"; if ($s) { return @("${ip}:$p", $s) } }
     }
     return $null
 }

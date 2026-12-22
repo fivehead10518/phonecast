@@ -579,6 +579,31 @@ namespace WinNative
         }
 
         // Sichtbares Fenster einer Klasse in einem Prozess (z. B. "SDL_app" = scrcpy) - nie das Konsolenfenster
+        [DllImport("iphlpapi.dll")] static extern int SendARP(uint ip, uint from, byte[] mac, ref int len);
+        // Ist die Adresse im eigenen Netz vergeben? Klappt auch bei Geraeten, die im Stromsparen keine Pings beantworten
+        public static bool AnswersArp(string ip)
+        {
+            System.Net.IPAddress a; if (!System.Net.IPAddress.TryParse(ip, out a) || a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
+            var mac = new byte[6]; int n = 6; return SendARP(BitConverter.ToUInt32(a.GetAddressBytes(), 0), 0, mac, ref n) == 0 && n > 0;
+        }
+        // Antwortet hinter dem offenen Port wirklich adb? An anderen Diensten des Handys bleibt "adb connect" sonst viele Sekunden haengen.
+        // Begruessung nach dem adb-Protokoll (CNXN), adb antwortet mit STLS, AUTH oder CNXN.
+        public static bool SpeaksAdb(string ip, int port)
+        {
+            var m = new byte[31]; Buffer.BlockCopy(new uint[] { 0x4e584e43, 0x01000001, 0x100000, 7, 0, 0x4e584e43 ^ 0xffffffff }, 0, m, 0, 24); System.Text.Encoding.ASCII.GetBytes("host::", 0, 6, m, 24);
+            uint sum = 0; for (int i = 24; i < 31; i++) sum += m[i]; Buffer.BlockCopy(new[] { sum }, 0, m, 16, 4);
+            try
+            {
+                using (var c = new System.Net.Sockets.TcpClient())
+                {
+                    if (!c.ConnectAsync(ip, port).Wait(1500)) return false;
+                    var s = c.GetStream(); s.ReadTimeout = 1500; s.Write(m, 0, m.Length);
+                    var r = new byte[4]; int have = 0, n; while (have < 4 && (n = s.Read(r, have, 4 - have)) > 0) have += n;
+                    string a = System.Text.Encoding.ASCII.GetString(r, 0, have); return a == "STLS" || a == "AUTH" || a == "CNXN";
+                }
+            }
+            catch { return false; }
+        }
         public static IntPtr FindWindowOfProcess(int pid, string className)
         {
             IntPtr found = IntPtr.Zero;
