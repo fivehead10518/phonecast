@@ -49,7 +49,7 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
   is not taken away when you open it on the PC; it opens there once you leave it on the phone.
 - Apps protected with fingerprint, face or PIN, and content an app marks as secure, are not shown on the PC; the
   window asks you to unlock on the phone instead.
-- A phone icon in the notification area shows whether the phone is connected (grey: not connected). Its menu can
+- A phone icon in the notification area shows whether the phone is connected (crossed out: not connected). Its menu can
   play the phone's sound on the PC.
 - While the phone is connected, its notice *Wireless debugging connected* stays hidden.
 - Phone not connected? The app window opens anyway and shows *Phone not connected* with **Try again**. As soon as the
@@ -93,6 +93,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
+| [2.0.7](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.7) | 2026-12-23 | New notification-area icon in the style of the Windows icons: a phone outline, crossed out while the phone is not connected; drawn to match the display scale |
 | [2.0.6](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.6) | 2026-12-23 | The notice "Wireless debugging connected" on the phone now stays hidden whenever Phonecast is connected, not only while the whole-screen window is open |
 | [2.0.5](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.5) | 2026-12-22 | The notification-area menu is now a native Windows menu: standard font size and spacing, light or dark like the taskbar |
 | [2.0.4](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.4) | 2026-12-22 | The PC window now also blurs and waits when you open the app on the phone from a notification or shortcut |
