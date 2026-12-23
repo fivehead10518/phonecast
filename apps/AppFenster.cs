@@ -122,15 +122,30 @@ static class Icons
         if (cut == null) { dc.DrawGeometry(fill, null, new CombinedGeometry(GeometryCombineMode.Exclude, body, bar)); return; }
         dc.DrawGeometry(fill, null, body); dc.DrawGeometry(cut, null, bar);
     }
-    // Telefon in der Akzentfarbe, fuer Meldungen
-    public static System.Drawing.Icon Tray(bool darkBar, bool on)
+    // Telefon im Infobereich: Umriss mit Kamerabalken, ohne Verbindung durchgestrichen. Linienstaerke wie bei den Windows-Symbolen
+    // (Akku, WLAN, Mikrofon): ein Sechzehntel der Symbolgroesse. In echter Groesse gezeichnet und aussen auf ganze Pixel gelegt, damit es scharf bleibt.
+    public static System.Drawing.Icon Tray(bool darkBar, bool on, int size)
     {
-        var f = (Brush)new BrushConverter().ConvertFromString(!on ? (darkBar ? "#8A8A8A" : "#767676") : darkBar ? "#FFFFFF" : "#1A1A1A");
-        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(Draw(delegate (DrawingContext dc) { Phone(dc, new Rect(34, 8, 76, 128), f, null); })));
-        var ms = new MemoryStream(); enc.Save(ms);
-        using (var b = new System.Drawing.Bitmap(ms)) using (var s = new System.Drawing.Bitmap(b, 32, 32)) return System.Drawing.Icon.FromHandle(s.GetHicon());
+        double k = size / 16.0; Func<double, double> px = v => Math.Round(v * k); var color = new SolidColorBrush(darkBar ? Colors.White : Color.FromRgb(0x1A, 0x1A, 0x1A));
+        Func<double, double, double, double, double, Geometry> box = (x, y, w, h, c) => new RectangleGeometry(new Rect(x, y, w, h), c, c);
+        double l = px(3), b = size - 2 * l, side = px(2);
+        Geometry shape = new CombinedGeometry(GeometryCombineMode.Exclude, box(l, 0, b, size, 2 * k), box(l + k, k, b - 2 * k, size - 2 * k, 1.75 * k));
+        shape = new CombinedGeometry(GeometryCombineMode.Union, shape, box(l + side, px(3), b - 2 * side, px(2), k / 2));
+        Func<double, Geometry> slash = v => new LineGeometry(new Point(1.5 * k, 2.5 * k), new Point(14.5 * k, 15.5 * k)).GetWidenedPathGeometry(new Pen(color, v * k) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+        if (!on) shape = new CombinedGeometry(GeometryCombineMode.Union, new CombinedGeometry(GeometryCombineMode.Exclude, shape, slash(3)), slash(1));      // Strich mit freiem Rand, damit er sich vom Umriss abhebt
+        // Achtfach gross zeichnen und selbst mitteln: WPF glaettet so kleine Ecken sonst ungleichmaessig
+        const int Z = 8; int n = size * Z; var d = new DrawingVisual(); using (var dc = d.RenderOpen()) { dc.PushTransform(new ScaleTransform(Z, Z)); dc.DrawGeometry(color, null, shape); }
+        var r = new RenderTargetBitmap(n, n, 96, 96, PixelFormats.Pbgra32); r.Render(d); var big = new byte[n * n * 4]; r.CopyPixels(big, n * 4, 0); var pix = new byte[size * size * 4];
+        for (int i = 0; i < size * size; i++)
+        {
+            int sum = 0; for (int j = 0; j < Z * Z; j++) sum += big[((i / size * Z + j / Z) * n + i % size * Z + j % Z) * 4 + 3];
+            pix[i * 4] = color.Color.B; pix[i * 4 + 1] = color.Color.G; pix[i * 4 + 2] = color.Color.R; pix[i * 4 + 3] = (byte)(sum / (Z * Z));
+        }
+        // Als ICO mit PNG-Inhalt laden: Bitmap.GetHicon rechnet die Deckkraft doppelt ein, halbdurchsichtige Punkte (Ecken) wuerden zu dunkel
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pix, size * 4))); var png = new MemoryStream(); enc.Save(png);
+        var ico = new MemoryStream(); var o = new BinaryWriter(ico); foreach (short s in new short[] { 0, 1, 1, (short)(size | size << 8), 0, 1, 32 }) o.Write(s);
+        o.Write((int)png.Length); o.Write(22); o.Write(png.ToArray()); ico.Position = 0; return new System.Drawing.Icon(ico, size, size);
     }
-
     // Fehlende Symbole vom Handy holen. Stuerzt der Helfer an einer App ab, geht es ohne diese weiter.
     public static bool Fetch(Device d, List<AppInfo> apps)
     {
@@ -1230,6 +1245,11 @@ sealed class Hub
 static class Program
 {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int i, uint dpi);
+    // Groesse der Symbole im Infobereich bei der Skalierung der Taskleiste (49 = SM_CXSMICON)
+    static int TraySize() { IntPtr h = FindWindow("Shell_TrayWnd", null); uint dpi = h == IntPtr.Zero ? 0 : GetDpiForWindow(h); return Math.Max(16, GetSystemMetricsForDpi(49, dpi == 0 ? 96 : dpi)); }
     static bool TaskbarDark()
     {
         using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) { object v = k == null ? null : k.GetValue("SystemUsesLightTheme"); return v is int && (int)v == 0; }
@@ -1278,9 +1298,13 @@ static class Program
         var bye = new System.Windows.Forms.MenuItem(Lang.T("Beenden", "Quit"), delegate { hub.Quit(); });
         var menu = new System.Windows.Forms.ContextMenu(new[] { status, new System.Windows.Forms.MenuItem("-"), sound, again, new System.Windows.Forms.MenuItem("-"), bye });
         ApplyMenuTheme();
-        // Telefon im Infobereich: weiss bzw. schwarz mit Verbindung, grau ohne, passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
-        var onDark = new[] { Icons.Tray(true, false), Icons.Tray(true, true) }; var onLight = new[] { Icons.Tray(false, false), Icons.Tray(false, true) };
-        Func<System.Drawing.Icon> icon = delegate { return (TaskbarDark() ? onDark : onLight)[hub.Connected ? 1 : 0]; };
+        // Telefon im Infobereich: ohne Verbindung durchgestrichen; weiss oder schwarz passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
+        var drawn = new Dictionary<string, System.Drawing.Icon>();
+        Func<System.Drawing.Icon> icon = delegate
+        {
+            bool dark = TaskbarDark(), on = hub.Connected; int size = TraySize(); string key = size + "/" + dark + "/" + on; System.Drawing.Icon i;
+            if (!drawn.TryGetValue(key, out i)) drawn[key] = i = Icons.Tray(dark, on, size); return i;
+        };
         var tray = new System.Windows.Forms.NotifyIcon { Icon = icon(), Text = "Phonecast", Visible = true, ContextMenu = menu };
         var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
         tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
@@ -1289,9 +1313,12 @@ static class Program
         hub.Changed();
         Microsoft.Win32.UserPreferenceChangedEventHandler theme = delegate { app.Dispatcher.BeginInvoke((Action)delegate { tray.Icon = icon(); ApplyMenuTheme(); }); };
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += theme;
+        // andere Skalierung oder anderer Hauptbildschirm: Symbol in der neuen Groesse zeichnen, sobald die Taskleiste umgestellt ist
+        EventHandler display = delegate { ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(2000); app.Dispatcher.BeginInvoke((Action)delegate { tray.Icon = icon(); }); }); };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += display;
         new Thread(delegate () { while (true) { int i = WaitHandle.WaitAny(new WaitHandle[] { toggle, quit }); app.Dispatcher.BeginInvoke((Action)delegate { if (i == 0) showState(); else hub.Quit(); }); } }) { IsBackground = true }.Start();
         Handover.Listen(delegate (string p) { app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(p); }); }); if (package != null) app.Dispatcher.BeginInvoke((Action)delegate { hub.OpenPackage(package); });
-        app.Exit += delegate { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= theme; Check.Abort(); tray.Visible = false; tray.Dispose(); };
+        app.Exit += delegate { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= theme; Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= display; Check.Abort(); tray.Visible = false; tray.Dispose(); };
         app.Run(); GC.KeepAlive(mutex); return 0;
     }
 }
