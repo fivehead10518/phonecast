@@ -51,6 +51,7 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
   window asks you to unlock on the phone instead.
 - A phone icon in the notification area shows whether the phone is connected (grey: not connected). Its menu can
   play the phone's sound on the PC.
+- While the phone is connected, its notice *Wireless debugging connected* stays hidden.
 - Phone not connected? The app window opens anyway and shows *Phone not connected* with **Try again**. As soon as the
   phone is back on the Wi-Fi, the app starts in the same window by itself – also after a short drop during use.
 - This part of Phonecast starts with Windows; to stop it, choose *Quit* in the menu of the notification-area icon.

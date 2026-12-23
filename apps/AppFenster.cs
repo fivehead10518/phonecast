@@ -1056,7 +1056,7 @@ sealed class Hub
 {
     readonly Dispatcher ui = Dispatcher.CurrentDispatcher; readonly List<CastWindow> casts = new List<CastWindow>();
     List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, again, listing, loud, checking; Process audio; volatile int open;
-    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed;
+    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed, hide; bool hiding;
     public bool Sound; public Toast Note; public Action Changed; public bool Connected { get { return device != null; } }
     static string CacheFile { get { return Path.Combine(Tools.Data, "apps.txt"); } }
 
@@ -1080,8 +1080,19 @@ sealed class Hub
     {
         if (connecting) return; DateTime now = DateTime.UtcNow;
         if (device == null) { bool waits = casts.Any(w => w.Waiting && w.Auto); if ((now - tried).TotalSeconds > (Device.Hurried ? (waits ? 1 : 10) : waits ? 5 : 60)) Connect(false); return; }
+        if (now >= hide) HideNote();
         foreach (CastWindow w in casts.Where(c => c.Waiting && c.Auto && !c.Checking).ToArray()) w.Attach(device);
         if (casts.Count == 0 && (now - looked).TotalSeconds > 60) CheckDevice();
+    }
+    // Hinweis "Debugging ueber WLAN verbunden" am Handy ausblenden: kurz nach dem Verbinden und dann jede Minute, falls Android ihn wieder zeigt
+    void HideNote()
+    {
+        if (hiding) return; hiding = true; hide = DateTime.UtcNow.AddMinutes(1); Device d = device;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try { string s = d.HideDebugNote(); if (s != "") Tools.Log("Debugging-Hinweis: " + s); } catch (Exception ex) { Tools.Log("Debugging-Hinweis: " + ex.Message); }
+            ui.BeginInvoke((Action)delegate { hiding = false; });
+        });
     }
     public string State { get { return device != null ? device.Model + Lang.T(" verbunden", " connected") : connecting && loud ? Lang.T("Verbinde mit dem Handy …", "Connecting to your phone …") : Lang.T("Handy nicht verbunden", "Phone not connected"); } }
     void Tell() { if (Changed != null) Changed(); }
@@ -1105,6 +1116,7 @@ sealed class Hub
                     if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, 5);
                     return;
                 }
+                hide = DateTime.UtcNow.AddSeconds(2);      // Android zeigt den Debugging-Hinweis erst kurz nach dem Verbinden
                 foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
                 list = !listing && (tell || (DateTime.UtcNow - listed).TotalMinutes > 10); listing |= list; UpdateAudio(); Tell();
                 if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu."), null, null, 5);

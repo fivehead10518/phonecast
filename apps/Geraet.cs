@@ -75,6 +75,12 @@ sealed class Device
     static string Ask(string target, int ms) { return Tools.Adb("-s " + target + " shell getprop ro.serialno", ms).Trim(); }
 
     public bool Alive() { return Tools.Adb("-s " + Target + " shell echo @@da", 2500).Contains("@@da"); }
+    // Hinweis "Debugging ueber WLAN verbunden" am Handy zurueckstellen. Abschalten laesst Android diesen Kanal nicht.
+    // Erkannt am Kanal, nicht am Text: gilt fuer jede Sprache. Gibt zurueck, was das Handy dazu meldet (leer: nichts zu tun).
+    public string HideDebugNote()
+    {
+        return Tools.Adb("-s " + Target + " shell \"for k in $(dumpsys notification --noredact 2>/dev/null | sed -n '/Notification List:/,/Snoozed notifications/{s/.*NotificationRecord(.*pkg=android .*key=\\([^:]*\\): .*channel=DEVELOPER_IMPORTANT.*/\\1/p;}'); do cmd notification snooze --for 14400000 $k; done\"", 8000).Trim();
+    }
     public static bool Known() { return Field(Saved(), "serial") != ""; }      // wurde je ein Handy eingerichtet?
     static string Saved()
     {
