@@ -226,6 +226,63 @@ sealed class Device
     }
     // Antwortet der Port der Verbindung noch? (USB: immer ja)
     public bool Reachable() { return !Target.Contains(":") || PortOpen(Target); }
+    // adb meldet jede Aenderung an seiner Geraeteliste von selbst (track-devices); so faellt ein sauberer Abriss sofort auf
+    public static readonly AutoResetEvent News = new AutoResetEvent(false); static volatile string listed;
+    public static void Track()
+    {
+        while (true)
+        {
+            try
+            {
+                using (var c = new System.Net.Sockets.TcpClient("127.0.0.1", 5037))
+                {
+                    var r = new BinaryReader(c.GetStream()); byte[] q = Encoding.ASCII.GetBytes("0012host:track-devices"); c.GetStream().Write(q, 0, q.Length);
+                    if (Encoding.ASCII.GetString(r.ReadBytes(4)) == "OKAY")
+                        while (true)
+                        {
+                            int n = int.Parse(Encoding.ASCII.GetString(r.ReadBytes(4)), NumberStyles.HexNumber); byte[] b = r.ReadBytes(n); if (b.Length < n) break;
+                            listed = Encoding.UTF8.GetString(b); News.Set();
+                        }
+                }
+            }
+            catch { }      // adb laeuft (noch) nicht oder wurde neu gestartet
+            listed = null; Thread.Sleep(1000);
+        }
+    }
+    // Ist die Verbindung weg? Nennt den Grund, sonst null. Geht das WLAN am Handy aus, merkt adb das erst nach 11 s (gemessen), deshalb selbst fragen.
+    // Einzelne Anfragen gehen im WLAN verloren: alle 0,15 s eine neue an den Port von adb; eine Antwort genuegt, meist schon die erste.
+    // Kein ARP: das stoert die uebrigen Anfragen (gemessen: 11 von 101 Pruefungen falsch, ohne ARP 0 von 154).
+    // Kein Ping.SendAsync: endet das Programm, waehrend eine Antwort aussteht, stuerzt es in ntdll ab.
+    public string Gone()
+    {
+        string l = listed; if (l != null && !l.Split('\n').Any(x => x.StartsWith(Target + "\tdevice", StringComparison.Ordinal))) return "adb";
+        if (!Target.Contains(":")) return null;
+        string[] at = Target.Split(':'); int port = int.Parse(at[1]); var open = new List<IDisposable>(); var yes = new ManualResetEvent(false);
+        try
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var c = new System.Net.Sockets.TcpClient(); open.Add(c);
+                try { c.ConnectAsync(at[0], port).ContinueWith(x => { if (x.Exception == null) yes.Set(); }); } catch { }      // liest auch den Fehler abgebrochener Versuche aus
+                if (yes.WaitOne(150)) return null;
+            }
+            return "keine Antwort";
+        }
+        finally { foreach (IDisposable x in open) x.Dispose(); }
+    }
+    // Ist das gemerkte Handy im Netz? Ohne Antwort wartet Windows bis zu 4 s und fragt in der Zeit mehrmals.
+    public static bool Near()
+    {
+        string f = found; string ip = !string.IsNullOrEmpty(f) && f.Contains(":") ? f.Split(':')[0] : Field(Saved(), "ip"); return ip != "" && Arp(ip).Result;
+    }
+    static System.Threading.Tasks.Task<bool> Arp(string ip)
+    {
+        return System.Threading.Tasks.Task.Factory.StartNew(() =>
+        {
+            System.Net.IPAddress a; if (!System.Net.IPAddress.TryParse(ip, out a) || a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
+            var mac = new byte[6]; int n = 6; return SendARP(BitConverter.ToUInt32(a.GetAddressBytes(), 0), 0, mac, ref n) == 0 && n > 0;
+        }, System.Threading.Tasks.TaskCreationOptions.LongRunning);
+    }
     // zuletzt funktionierende Adresse, auch ueber einen Neustart hinweg
     static readonly string foundFile = Path.Combine(Tools.Data, "adresse.txt");
     static string found = File.Exists(foundFile) ? File.ReadAllText(foundFile).Trim() : null;
@@ -237,7 +294,7 @@ sealed class Device
     static bool Answers(string ip)
     {
         System.Net.IPAddress a; if (!System.Net.IPAddress.TryParse(ip, out a) || a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
-        var arp = System.Threading.Tasks.Task.Factory.StartNew(() => { var mac = new byte[6]; int n = 6; return SendARP(BitConverter.ToUInt32(a.GetAddressBytes(), 0), 0, mac, ref n) == 0 && n > 0; }, System.Threading.Tasks.TaskCreationOptions.LongRunning);
+        var arp = Arp(ip);
         for (int i = 0; i < 2; i++)
         {
             using (var p = new System.Net.NetworkInformation.Ping())

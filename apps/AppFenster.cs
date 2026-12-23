@@ -122,7 +122,7 @@ static class Icons
         if (cut == null) { dc.DrawGeometry(fill, null, new CombinedGeometry(GeometryCombineMode.Exclude, body, bar)); return; }
         dc.DrawGeometry(fill, null, body); dc.DrawGeometry(cut, null, bar);
     }
-    // Telefon im Infobereich: Umriss mit Kamerabalken, ohne Verbindung durchgestrichen. Linienstaerke wie bei den Windows-Symbolen
+    // Telefon im Infobereich: Umriss mit Kamerabalken, ohne Verbindung grau (40 % Deckkraft) und durchgestrichen. Linienstaerke wie bei den Windows-Symbolen
     // (Akku, WLAN, Mikrofon): ein Sechzehntel der Symbolgroesse. In echter Groesse gezeichnet und aussen auf ganze Pixel gelegt, damit es scharf bleibt.
     public static System.Drawing.Icon Tray(bool darkBar, bool on, int size)
     {
@@ -132,9 +132,9 @@ static class Icons
         Geometry shape = new CombinedGeometry(GeometryCombineMode.Exclude, box(l, 0, b, size, 2 * k), box(l + k, k, b - 2 * k, size - 2 * k, 1.75 * k));
         shape = new CombinedGeometry(GeometryCombineMode.Union, shape, box(l + side, px(3), b - 2 * side, px(2), k / 2));
         Func<double, Geometry> slash = v => new LineGeometry(new Point(1.5 * k, 2.5 * k), new Point(14.5 * k, 15.5 * k)).GetWidenedPathGeometry(new Pen(color, v * k) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
-        if (!on) shape = new CombinedGeometry(GeometryCombineMode.Union, new CombinedGeometry(GeometryCombineMode.Exclude, shape, slash(3)), slash(1));      // Strich mit freiem Rand, damit er sich vom Umriss abhebt
+        if (!on) shape = new CombinedGeometry(GeometryCombineMode.Exclude, shape, slash(3));      // freier Rand um den Strich, damit er sich vom Umriss abhebt
         // Achtfach gross zeichnen und selbst mitteln: WPF glaettet so kleine Ecken sonst ungleichmaessig
-        const int Z = 8; int n = size * Z; var d = new DrawingVisual(); using (var dc = d.RenderOpen()) { dc.PushTransform(new ScaleTransform(Z, Z)); dc.DrawGeometry(color, null, shape); }
+        const int Z = 8; int n = size * Z; var d = new DrawingVisual(); using (var dc = d.RenderOpen()) { dc.PushTransform(new ScaleTransform(Z, Z)); dc.PushOpacity(on ? 1 : 0.4); dc.DrawGeometry(color, null, shape); dc.Pop(); if (!on) dc.DrawGeometry(color, null, slash(1)); }
         var r = new RenderTargetBitmap(n, n, 96, 96, PixelFormats.Pbgra32); r.Render(d); var big = new byte[n * n * 4]; r.CopyPixels(big, n * 4, 0); var pix = new byte[size * size * 4];
         for (int i = 0; i < size * size; i++)
         {
@@ -1071,7 +1071,7 @@ sealed class Hub
 {
     readonly Dispatcher ui = Dispatcher.CurrentDispatcher; readonly List<CastWindow> casts = new List<CastWindow>();
     List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, again, listing, loud, checking; Process audio; volatile int open;
-    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed, hide; bool hiding;
+    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed, hide, near; volatile bool locked; bool hiding;
     public bool Sound; public Toast Note; public Action Changed; public bool Connected { get { return device != null; } }
     static string CacheFile { get { return Path.Combine(Tools.Data, "apps.txt"); } }
 
@@ -1085,16 +1085,41 @@ sealed class Hub
         catch { }
         CastWindow.ProtectedAtStart += delegate (string p) { ui.BeginInvoke((Action)delegate { AppInfo a = apps.FirstOrDefault(x => x.Package == p); if (a != null && a.Version != "") { Check.Mark(a, Check.Secure); SyncStart(); } }); };
         beat.Tick += delegate { Beat(); }; beat.Start(); Connect(false);
+        foreach (ThreadStart t in new ThreadStart[] { Device.Track, Watch }) new Thread(t) { IsBackground = true }.Start();
         // PC wacht auf oder das Netz wechselt: gleich nachsehen
         Action soon = delegate { ui.BeginInvoke((Action)delegate { tried = looked = DateTime.MinValue; Device.Hurry(); Beat(); }); };
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { soon(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += delegate (object o, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) soon(); };
+        // PC gesperrt: das Symbol sieht niemand, also Handy und PC schonen
+        Microsoft.Win32.SystemEvents.SessionSwitch += delegate (object o, Microsoft.Win32.SessionSwitchEventArgs e) { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) locked = true; else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) locked = false; };
+    }
+    // Ohne offenes Fenster jede Sekunde nachsehen, ob das Handy noch da ist, damit das Symbol im Infobereich stimmt. Offene Fenster merken es selbst.
+    // Kommt das Handy ins WLAN zurueck, eine halbe Minute lang jede Sekunde suchen: Debugging schaltet es erst kurz danach wieder ein.
+    void Watch()
+    {
+        bool away = true;
+        while (true)
+        {
+            Device.News.WaitOne(700); Device d = device; if (d != null) away = true; if (connecting || locked) continue;
+            if (d == null)
+            {
+                bool there = Device.Near(); if (there && away) ui.BeginInvoke((Action)delegate { if (device != null) return; Tools.Log("Handy wieder im WLAN"); near = DateTime.UtcNow.AddSeconds(30); Device.Hurry(); Beat(); });
+                away = !there; continue;
+            }
+            if (open > 0) continue;
+            string why = d.Gone(); if (why == null) continue;
+            ui.Invoke((Action)delegate
+            {
+                if (device != d || connecting || casts.Count > 0) return;
+                Tools.Log("Verbindung weg: " + why); device = null; Device.Hurry(); UpdateAudio(); Tell();
+            });
+        }
     }
     // Wartet ein Fenster auf das Handy, wird alle 5 s gesucht, sonst einmal pro Minute; kurz nach einem Abriss haeufiger
     void Beat()
     {
         if (connecting) return; DateTime now = DateTime.UtcNow;
-        if (device == null) { bool waits = casts.Any(w => w.Waiting && w.Auto); if ((now - tried).TotalSeconds > (Device.Hurried ? (waits ? 1 : 10) : waits ? 5 : 60)) Connect(false); return; }
+        if (device == null) { bool waits = casts.Any(w => w.Waiting && w.Auto); if ((now - tried).TotalSeconds > (Device.Hurried ? (waits || now < near ? 1 : 10) : waits ? 5 : 60)) Connect(false); return; }
         if (now >= hide) HideNote();
         foreach (CastWindow w in casts.Where(c => c.Waiting && c.Auto && !c.Checking).ToArray()) w.Attach(device);
         if (casts.Count == 0 && (now - looked).TotalSeconds > 60) CheckDevice();
@@ -1131,7 +1156,7 @@ sealed class Hub
                     if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, 5);
                     return;
                 }
-                hide = DateTime.UtcNow.AddSeconds(2);      // Android zeigt den Debugging-Hinweis erst kurz nach dem Verbinden
+                Tools.Log("Verbunden: " + d.Target); hide = DateTime.UtcNow.AddSeconds(2);      // Android zeigt den Debugging-Hinweis erst kurz nach dem Verbinden
                 foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
                 list = !listing && (tell || (DateTime.UtcNow - listed).TotalMinutes > 10); listing |= list; UpdateAudio(); Tell();
                 if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu."), null, null, 5);
@@ -1289,6 +1314,7 @@ static class Program
         foreach (Process p in Process.GetProcessesByName("scrcpy")) try { if (p.MainModule.FileName.StartsWith(own, StringComparison.OrdinalIgnoreCase)) { p.Kill(); Tools.Log("verwaister Bildprozess beendet"); } } catch { }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.DispatcherUnhandledException += delegate (object o, DispatcherUnhandledExceptionEventArgs e) { Tools.Log("FEHLER " + e.Exception); e.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += delegate (object o, UnhandledExceptionEventArgs e) { Tools.Log("ABSTURZ " + e.ExceptionObject); };
         var hub = new Hub(); var toast = new Toast(); hub.Note = toast;
         // Bedienung ueber ein Symbol im Infobereich. Echtes Windows-Menue (Win32, ueber ContextMenu) statt eines nachgezeichneten:
         // Schrift, Groesse, Abstaende, runde Ecken und Hervorhebung kommen von Windows selbst.
@@ -1298,7 +1324,7 @@ static class Program
         var bye = new System.Windows.Forms.MenuItem(Lang.T("Beenden", "Quit"), delegate { hub.Quit(); });
         var menu = new System.Windows.Forms.ContextMenu(new[] { status, new System.Windows.Forms.MenuItem("-"), sound, again, new System.Windows.Forms.MenuItem("-"), bye });
         ApplyMenuTheme();
-        // Telefon im Infobereich: ohne Verbindung durchgestrichen; weiss oder schwarz passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
+        // Telefon im Infobereich: ohne Verbindung grau und durchgestrichen; weiss oder schwarz passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
         var drawn = new Dictionary<string, System.Drawing.Icon>();
         Func<System.Drawing.Icon> icon = delegate
         {
