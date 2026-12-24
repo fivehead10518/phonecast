@@ -790,9 +790,10 @@ sealed class CastWindow : Window
         });
     }
     // Das Handy hat bei seinen Apps Vorrang: ist die App dort gerade zu sehen (beim ersten Oeffnen oder nach einem Abriss), dort lassen und warten
+    public bool Take;      // ausdruecklich vom Handy holen (Klick auf einen Vorschlag in der Taskleiste); gilt nur fuer den naechsten Start
     void Start()
     {
-        started = true;
+        started = true; bool take = Take, hint = take; string move = ""; Take = false;
         int g = gen; Device dv = device; string pkg = app.Package; string[] ids = awayTask != "" ? new[] { awayTask } : tasksNow;
         ThreadPool.QueueUserWorkItem(delegate
         {
@@ -801,15 +802,22 @@ sealed class CastWindow : Window
             {
                 string task; bool asleep; int there = OnPhone(dv, pkg, ids, out task, out asleep);
                 if (there < 0) { if (++none >= 2 && !dv.Alive()) { Dispatcher.BeginInvoke((Action)delegate { if (g == gen) Lose(); }); return; } }
+                else if (there > 0 && take)
+                {   // das Handy zeigt danach den Startbildschirm; gelingt es nicht, wartet das Fenster wie sonst
+                    take = false; Tools.Adb("-s " + dv.Target + " shell input -d 0 keyevent 3", 4000); var sw = Stopwatch.StartNew();
+                    while (there > 0 && sw.ElapsedMilliseconds < 3000 && !closed && g == gen) { Thread.Sleep(150); there = OnPhone(dv, pkg, ids, out task, out asleep); }
+                    Tools.Log(there == 0 ? "vom Handy geholt nach " + sw.ElapsedMilliseconds + " ms" : "liess sich nicht vom Handy holen"); if (there == 0) { move = task; break; } continue;
+                }
                 else if (there > 0) { none = 0; left = DateTime.MinValue; if (!shown) { shown = true; quick = 0; Tools.Log("am Handy offen: Fenster wartet"); Dispatcher.BeginInvoke((Action)delegate { if (g == gen && !closed) ShowAway(); }); } }
-                else { none = 0; dark = asleep && task != ""; if (left == DateTime.MinValue) left = DateTime.UtcNow; if (!shown || (DateTime.UtcNow - left).TotalSeconds >= 2 && (!asleep || UsedSince(left))) break; }
+                else { none = 0; dark = asleep && task != ""; if (hint) move = task; if (left == DateTime.MinValue) left = DateTime.UtcNow; if (!shown || (DateTime.UtcNow - left).TotalSeconds >= 2 && (!asleep || UsedSince(left))) break; }
                 Thread.Sleep(900);
             }
-            Dispatcher.BeginInvoke((Action)delegate { if (g != gen || closed) return; if (shown) { Clear(); why = ""; SetCard(""); card.Visibility = Visibility.Collapsed; backBtn.IsEnabled = true; backBtn.Opacity = 1; } Run(dark); });
+            Dispatcher.BeginInvoke((Action)delegate { if (g != gen || closed) return; if (shown) { Clear(); why = ""; SetCard(""); card.Visibility = Visibility.Collapsed; backBtn.IsEnabled = true; backBtn.Opacity = 1; } Run(dark, move); });
         });
     }
     // dark: das Handy schlaeft und fuehrt die App noch. Android weckt es beim Start dann auf: wieder ausschalten
-    void Run(bool dark)
+    // move: diese Aufgabe samt offener Seite heruebernehmen, statt die App neu aufzurufen
+    void Run(bool dark, string move)
     {
         int g = gen; Device dv = device; Interlocked.Increment(ref Starting);
         Int32Rect r = Area(); double s = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11; var sw = Stopwatch.StartNew(); AppInfo first = app; double[] full = null; Thaw(first.Package); double[] keep = FitOf(first.Package);
@@ -824,11 +832,11 @@ sealed class CastWindow : Window
         {
           try
           {
-            Fresh(dv, new[] { first.Package }, 1);      // laeuft die App im Hintergrund noch mit der Handy-Dichte: neu starten
+            if (move == "") Fresh(dv, new[] { first.Package }, 1);      // beim Heruebernehmen nicht: mit dem Prozess ginge die offene Seite verloren (gemessen). Sonst: laeuft die App im Hintergrund noch mit der Handy-Dichte: neu starten
             int k = dens = Density(dv), nw, nh; Scale(full != null ? (int)full[0] : r.Width, full != null ? (int)full[1] : r.Height, s, k, limit, out nw, out nh); sentW = nw; sentH = nh; zoomNow = s; var lk = link = new SizeLink(ToPhone);
             string args = string.Format(CultureInfo.InvariantCulture, "-s {0} --new-display={1}x{2}/{3} --flex-display --render-fit=stretched --tunnel-host=127.0.0.1 --tunnel-port={7} --port={8} --no-vd-system-decorations --keep-active --no-audio --keyboard=sdk --display-ime-policy=hide " +
-                "--mouse-bind=++b-:++++ --background-color={4} --start-app={5} --window-title=\"{6}\" --window-borderless --window-x=-20000 --window-y=0",
-                dv.Target, nw, nh, k, page, first.Package, first.Name.Replace("\"", ""), lk.Port, lk.AdbPort);
+                "--mouse-bind=++b-:++++ --background-color={4}{5} --window-title=\"{6}\" --window-borderless --window-x=-20000 --window-y=0",
+                dv.Target, nw, nh, k, page, move == "" ? " --start-app=" + first.Package : "", first.Name.Replace("\"", ""), lk.Port, lk.AdbPort);
             lock (StartLock)        // scrcpy legt seine Serverdatei immer unter demselben Namen ab: nacheinander starten
             {
                 var psi = Tools.Psi("scrcpy.exe", args); psi.EnvironmentVariables["SDL_WINDOW_ACTIVATE_WHEN_SHOWN"] = "0";      // nicht selbst nach vorn draengen, die Tastatur gibt GiveFocus weiter
@@ -836,7 +844,7 @@ sealed class CastWindow : Window
                 DataReceivedEventHandler line = delegate (object o, DataReceivedEventArgs e)
                 {
                     if (e.Data == null) return; Tools.Log(e.Data);
-                    Match m = Regex.Match(e.Data, @"New display: .*\(id=(\d+)\)"); if (m.Success) display = int.Parse(m.Groups[1].Value);
+                    Match m = Regex.Match(e.Data, @"New display: .*\(id=(\d+)\)"); if (m.Success) { display = int.Parse(m.Groups[1].Value); if (move != "") { int to = display; ThreadPool.QueueUserWorkItem(delegate { Over(dv, first.Package, move, to); }); } }
                     if (e.Data.Contains("Device disconnected")) { Dispatcher.BeginInvoke((Action)delegate { if (g == gen) Lose(); }); return; }
                     if (g != gen) return; Match lm = Regex.Match(e.Data, @"Retrying with -m(\d+)"); if (lm.Success) Limited(int.Parse(lm.Groups[1].Value));
                     if (e.Data.Contains("Texture")) { Match tx = Regex.Match(e.Data, @": (\d+)x(\d+)"); if (tx.Success) { texW = int.Parse(tx.Groups[1].Value); texH = int.Parse(tx.Groups[2].Value); texAt = DateTime.UtcNow; } picture.Set(); if (live) Dispatcher.BeginInvoke((Action)Stay); }
@@ -883,6 +891,13 @@ sealed class CastWindow : Window
           catch (Exception ex) { Tools.Log("Start: " + ex.Message); }
           finally { Interlocked.Decrement(ref Starting); }
         });
+    }
+
+    static void Over(Device dv, string pkg, string task, int d)
+    {
+        string at = "-s " + dv.Target + " shell \"", r = Tools.Adb(at + "am display move-stack " + task + " " + d + " 2>&1\"", 6000); bool bad = Regex.IsMatch(r, "Error|Exception");
+        if (bad) Tools.Adb(at + "am start --display " + d + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p " + pkg + " 2>&1\"", 6000);      // die Aufgabe gibt es nicht mehr
+        Tools.Log(bad ? "Aufgabe nicht uebernommen, App neu gestartet: " + Regex.Match(r, @"[^\r\n]*(Error|Exception):[^\r\n]*").Value.Trim() : "offene Seite uebernommen");
     }
 
     // Andere App im selben Fenster (so macht es das Googlebook): startet auf demselben virtuellen Bildschirm
@@ -1070,9 +1085,9 @@ sealed class Toast
 sealed class Hub
 {
     readonly Dispatcher ui = Dispatcher.CurrentDispatcher; readonly List<CastWindow> casts = new List<CastWindow>();
-    List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, again, listing, loud, checking; Process audio; volatile int open;
+    List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, again, listing, loud; volatile bool checking; Process audio; volatile int open;
     readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed, hide, near; volatile bool locked; bool hiding;
-    public bool Sound; public Toast Note; public Action Changed; public bool Connected { get { return device != null; } }
+    public bool Sound; public Toast Note; public readonly Suggestions Hints = new Suggestions(); public Action Changed; public bool Connected { get { return device != null; } }
     static string CacheFile { get { return Path.Combine(Tools.Data, "apps.txt"); } }
 
     public Hub()
@@ -1084,6 +1099,7 @@ sealed class Hub
         }
         catch { }
         CastWindow.ProtectedAtStart += delegate (string p) { ui.BeginInvoke((Action)delegate { AppInfo a = apps.FirstOrDefault(x => x.Package == p); if (a != null && a.Version != "") { Check.Mark(a, Check.Secure); SyncStart(); } }); };
+        Hints.Find = p => apps.FirstOrDefault(a => a.Package == p && Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok); Hints.Casting = p => casts.Any(w => w.Package == p); Hints.Windows = () => casts.Count; Hints.Candidates = () => apps.Where(a => Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok).Select(a => a.Package).ToList(); Hints.Paused = () => locked || checking; Hints.Open = p => OpenPackage(p, true); Hints.Start();
         beat.Tick += delegate { Beat(); }; beat.Start(); Connect(false);
         foreach (ThreadStart t in new ThreadStart[] { Device.Track, Watch }) new Thread(t) { IsBackground = true }.Start();
         // PC wacht auf oder das Netz wechselt: gleich nachsehen
@@ -1091,7 +1107,7 @@ sealed class Hub
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { soon(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += delegate (object o, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) soon(); };
         // PC gesperrt: das Symbol sieht niemand, also Handy und PC schonen
-        Microsoft.Win32.SystemEvents.SessionSwitch += delegate (object o, Microsoft.Win32.SessionSwitchEventArgs e) { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) locked = true; else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) locked = false; };
+        Microsoft.Win32.SystemEvents.SessionSwitch += delegate (object o, Microsoft.Win32.SessionSwitchEventArgs e) { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) locked = true; else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) { locked = false; Hints.Look(); } };
     }
     // Ohne offenes Fenster jede Sekunde nachsehen, ob das Handy noch da ist, damit das Symbol im Infobereich stimmt. Offene Fenster merken es selbst.
     // Kommt das Handy ins WLAN zurueck, eine halbe Minute lang jede Sekunde suchen: Debugging schaltet es erst kurz danach wieder ein.
@@ -1135,7 +1151,7 @@ sealed class Hub
         });
     }
     public string State { get { return device != null ? device.Model + Lang.T(" verbunden", " connected") : connecting && loud ? Lang.T("Verbinde mit dem Handy …", "Connecting to your phone …") : Lang.T("Handy nicht verbunden", "Phone not connected"); } }
-    void Tell() { if (Changed != null) Changed(); }
+    void Tell() { Hints.Phone(device); if (Changed != null) Changed(); }
 
     // now: auf Knopfdruck oder nach einem Abriss. Laeuft schon eine Suche, folgt sofort noch eine, falls sie nichts findet.
     public void Connect(bool tell, bool now = false)
@@ -1183,7 +1199,7 @@ sealed class Hub
                 }
             }
             catch (Exception ex) { Tools.Log("Liste: " + ex.Message); }
-            ui.BeginInvoke((Action)delegate { listing = false; Tell(); Tools.Log("bereit"); SyncStart(); StartCheck(); });
+            ui.BeginInvoke((Action)delegate { listing = false; Tell(); Tools.Log("bereit"); SyncStart(); StartCheck(); Hints.Look(); });
         });
     }
 
@@ -1201,22 +1217,23 @@ sealed class Hub
             bool any = false;
             try { any = Check.Run(d, list, delegate { if (++round % 10 == 0) ui.BeginInvoke((Action)SyncStart); return open > 0; }); }      // zwischendurch eintragen, was schon fertig ist
             catch (Exception ex) { Tools.Log("Pruefung: " + ex.Message); }
-            ui.BeginInvoke((Action)delegate { checking = false; if (any) SyncStart(); });
+            ui.BeginInvoke((Action)delegate { checking = false; if (any) SyncStart(); Hints.Look(); });
         });
     }
 
     // Start ueber Startmenue oder Taskleiste: jede App bekommt ihr eigenes Fenster, wie ein Windows-Programm.
     // Das Fenster kommt sofort; ist das Handy nicht da, steht darin, was los ist.
     void Missing() { Note.Tell(Lang.T("App nicht gefunden", "App not found"), Lang.T("Diese App gibt es auf dem Handy nicht mehr.", "This app is no longer on your phone."), null, null, 5); }
-    public void OpenPackage(string package)
+    // take: die App auch dann holen, wenn sie gerade auf dem Handy-Bildschirm ist (nur Vorschlaege in der Taskleiste)
+    public void OpenPackage(string package, bool take = false)
     {
-        Tools.Log("Start ueber Windows: " + package); AppInfo a = apps.FirstOrDefault(x => x.Package == package); Note.Quiet(); if (a == null) { Missing(); return; }
+        Tools.Log((take ? "Start ueber Vorschlag: " : "Start ueber Windows: ") + package); AppInfo a = apps.FirstOrDefault(x => x.Package == package); Note.Quiet(); if (a == null) { Missing(); return; }
         CastWindow w = casts.FirstOrDefault(c => c.Package == a.Package); if (w != null) { w.Switch(a); if (w.Waiting && device == null) Connect(false); return; }
-        w = new CastWindow(a, p => apps.FirstOrDefault(x => x.Package == p), casts.Count > 0 ? 32 : 0); casts.Add(w); open = casts.Count;
-        w.Closed += delegate { casts.Remove(w); open = casts.Count; UpdateAudio(); Tools.Log("Fenster geschlossen"); if (casts.Count == 0) CheckDevice(); };
+        w = new CastWindow(a, p => apps.FirstOrDefault(x => x.Package == p), casts.Count > 0 ? 32 : 0) { Take = take }; casts.Add(w); open = casts.Count;
+        w.Closed += delegate { casts.Remove(w); Hints.Closed(w.Package); open = casts.Count; UpdateAudio(); Tools.Log("Fenster geschlossen"); if (casts.Count == 0) CheckDevice(); };
         w.Retry += delegate { if (device != null) Reach(w); else Connect(false, true); };
         w.Dropped += delegate { if (device != null && w.Phone != device) { Beat(); return; } device = null; Device.Hurry(); UpdateAudio(); Tell(); if (w.Auto) Connect(false); };      // schon neu verbunden: nur dieses Fenster nachziehen
-        if (device == null) w.Wait("connecting"); w.Show(); w.Activate();
+        if (device == null) w.Wait("connecting"); w.Show(); w.Activate(); Hints.Later(700, Hints.Apply);      // erst wenn das Fenster seinen Knopf hat: es uebernimmt den Platz des Vorschlags
         if (device == null) Connect(false); else { Reach(w); UpdateAudio(); }
     }
     // Antwortet das Handy wirklich noch? Dann verbinden, sonst neu suchen
@@ -1264,7 +1281,7 @@ sealed class Hub
             }
         });
     }
-    public void Quit() { Check.Abort(); Sound = false; UpdateAudio(); foreach (CastWindow w in casts.ToArray()) w.Stop(); Application.Current.Shutdown(); }
+    public void Quit() { Hints.Quit(); Check.Abort(); Sound = false; UpdateAudio(); foreach (CastWindow w in casts.ToArray()) w.Stop(); Application.Current.Shutdown(); }
 }
 
 static class Program
@@ -1320,9 +1337,10 @@ static class Program
         // Schrift, Groesse, Abstaende, runde Ecken und Hervorhebung kommen von Windows selbst.
         var status = new System.Windows.Forms.MenuItem(hub.State) { Enabled = false };
         var sound = new System.Windows.Forms.MenuItem(Lang.T("Ton des Handys am PC", "Phone sound on this PC")); sound.Click += delegate { sound.Checked = !sound.Checked; hub.Sound = sound.Checked; hub.UpdateAudio(); };
+        var hints = new System.Windows.Forms.MenuItem(Lang.T("Apps auf PC fortfahren", "Continue apps on PC")) { Checked = hub.Hints.On }; hints.Click += delegate { hub.Hints.On = hints.Checked = !hints.Checked; };
         var again = new System.Windows.Forms.MenuItem(Lang.T("Neu verbinden", "Reconnect"), delegate { hub.Connect(true); });
         var bye = new System.Windows.Forms.MenuItem(Lang.T("Beenden", "Quit"), delegate { hub.Quit(); });
-        var menu = new System.Windows.Forms.ContextMenu(new[] { status, new System.Windows.Forms.MenuItem("-"), sound, again, new System.Windows.Forms.MenuItem("-"), bye });
+        var menu = new System.Windows.Forms.ContextMenu(new[] { status, new System.Windows.Forms.MenuItem("-"), hints, sound, again, new System.Windows.Forms.MenuItem("-"), bye });
         ApplyMenuTheme();
         // Telefon im Infobereich: ohne Verbindung grau und durchgestrichen; weiss oder schwarz passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
         var drawn = new Dictionary<string, System.Drawing.Icon>();

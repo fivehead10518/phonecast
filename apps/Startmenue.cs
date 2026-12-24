@@ -90,6 +90,18 @@ static class Entries
     {
         try { string s = Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(lnk)).Replace("\0", ""); return new[] { "PhonecastApps.exe", "\\ScreenMirrorForAndroid\\phonecast\\Phonecast.exe", "HandyApps.exe" }.Any(e => s.IndexOf(e, StringComparison.OrdinalIgnoreCase) >= 0); } catch { return false; }      /* auch Eintraege frueherer Fassungen */
     }
+    // An die Taskleiste angeheftet? Dann hat die App dort schon ihren festen Platz.
+    static readonly string Pins = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    public static bool Pinned(AppInfo a)
+    {
+        try
+        {   // in der Verknuepfung steht der Aufruf mit seiner Laenge davor, die Kennung mit einer Null dahinter: so passt com.whatsapp nicht auf com.whatsapp.w4b
+            string arg = ArgOf(a), id = IdOf(a) + "\0"; Func<byte[], string> raw = b => Encoding.GetEncoding(28591).GetString(b);
+            string call = raw(BitConverter.GetBytes((ushort)arg.Length)) + raw(Encoding.Unicode.GetBytes(arg)), mark = raw(Encoding.Unicode.GetBytes(id));
+            return Directory.Exists(Pins) && Directory.GetFiles(Pins, "*.lnk").Any(f => { string s = raw(File.ReadAllBytes(f)); return s.Contains(call) || s.Contains(mark); });
+        }
+        catch (Exception ex) { Tools.Log("Angeheftet: " + ex.Message); return false; }
+    }
     static void Delete(string file) { string p = Path.Combine(Programs, file); if (File.Exists(p) && Ours(p)) File.Delete(p); }
 
     static string NameFor(AppInfo a, Dictionary<string, string> taken)
@@ -142,6 +154,22 @@ static class Entries
         { "com.google.android.apps.authenticator2", 9 }, { "com.google.android.apps.credentialmanager", 9 }, { "com.google.android.apps.adm", 9 },
         { "com.google.android.dialer", 8 }, { "com.google.android.apps.messaging", 8 }, { "com.google.android.contacts", 8 }, { "com.google.android.apps.weather", 25 }
     };
+    // Als Vorschlag in der Taskleiste nicht sinnvoll (im Startmenue bleiben sie): System- und Hilfs-Apps, Musik (der Ton bleibt am Handy),
+    // alles, was Kamera, Mikrofon oder NFC des Handys braucht, Begleiter von Geraeten, Geld. Weitere, eigene: ein Paket je Zeile in nicht-vorschlagen.txt
+    static readonly HashSet<string> Unfit = new HashSet<string>
+    {
+        "com.aspiro.tidal", "com.soundcloud.android", "com.sonos.acr2", "com.google.android.apps.youtube.music",
+        "com.google.android.GoogleCamera", "com.google.android.dialer", "com.google.android.apps.walletnfcrel", "com.google.android.apps.pixel.nowplaying",
+        "com.google.android.apps.wearables.maestro.companion", "com.google.android.apps.wear.companion", "com.microsoft.appmanager", "org.kde.kdeconnect_tp", "moe.shizuku.privileged.api",
+        "com.google.android.apps.tips", "com.google.android.apps.safetyhub", "com.google.android.apps.subscriptions.red", "com.google.android.apps.pixel.agent", "com.paypal.android.p2pmobile"
+    };
+    static readonly string Own = Path.Combine(Tools.Data, "nicht-vorschlagen.txt"); static HashSet<string> own; static DateTime ownAt;
+    public static bool Suggest(AppInfo a)
+    {
+        int c; if (a.Category == 1 && a.Package != "com.spotify.music" || Unfit.Contains(a.Package) || Fixed.TryGetValue(a.Package, out c) && c == 9 || a.Package.StartsWith("com.android.", StringComparison.Ordinal) && a.Package != "com.android.chrome") return false;
+        try { DateTime at = File.GetLastWriteTimeUtc(Own); if (own == null || at != ownAt) { own = new HashSet<string>(File.Exists(Own) ? File.ReadAllLines(Own).Select(l => l.Trim()) : new string[0]); ownAt = at; } } catch (Exception ex) { Tools.Log("nicht-vorschlagen: " + ex.Message); }
+        return own == null || !own.Contains(a.Package);
+    }
     static int CategoryOf(AppInfo a)
     {
         int c; if (Fixed.TryGetValue(a.Package, out c)) return c;

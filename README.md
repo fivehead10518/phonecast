@@ -42,11 +42,26 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
   with their real icons (a small phone badge marks them). Pin them to Start or the taskbar like any other app.
 - Each app opens in its own window. The window is only as large as the app's picture (no black bars) and opens
   again at the place where you last closed it.
+- The apps you are using on the phone show up in the taskbar by themselves, like Handoff on Apple devices: the ones used
+  last and still open there. One click opens the app on the PC, on the same page – if it is on the phone's screen right now,
+  it moves over and the phone goes to its home screen. There are never more than three, counting open app windows; system
+  apps such as *Settings* and protected or already pinned apps are left out; and after three minutes without touching the
+  phone they disappear. A suggestion you click or close stays away until you use the app on the phone again, and no older
+  app takes its place; right-click a button to pin the app for good. Apps that make little sense on the PC (music, camera, wallet, companions of watches and earbuds) are not
+  suggested; add your own, one package name per line, in `%LOCALAPPDATA%\Phonecast\nicht-vorschlagen.txt`. To turn all
+  this off, untick *Continue apps on PC* in the menu of the notification-area icon.
+- Suggestions for apps that work better as a website open in the PC's browser instead of an app window: Chrome with the page
+  you are reading, YouTube with the video at the same position (it pauses on the phone), and Gemini, Drive, Docs, Gmail,
+  Calendar and others with the open page if the app names it, otherwise with their start page. Chrome and YouTube are
+  only suggested while there is such a page; incognito tabs stay on the phone. Claude, Spotify and WhatsApp open as the
+  Windows program if it is installed on the PC, and are not suggested while it is already open there. Nothing is installed on the phone for this, and the addresses are kept in
+  memory only.
 - The phone stays locked and its screen can stay off. You can keep using the phone at the same time: its on-screen
   keyboard works as usual, while you type on the PC with the PC keyboard.
 - Open the same app on the phone and its window on the PC blurs and waits. Once you leave the app on the phone, it
   picks up on the PC where you left off. The phone always comes first: an app that is on its screen
-  is not taken away when you open it on the PC; it opens there once you leave it on the phone.
+  is not taken away when you open it from the Start menu or a pinned icon; it opens there once you leave it on the phone.
+  Only a click on one of the suggestions in the taskbar fetches it right away.
 - Apps protected with fingerprint, face or PIN, and content an app marks as secure, are not shown on the PC; the
   window asks you to unlock on the phone instead.
 - A phone icon in the notification area shows whether the phone is connected (grey and crossed out: not connected).
@@ -99,6 +114,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
+| [2.2.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.2.0) | 2026-12-24 | The apps you are using on the phone appear in the taskbar by themselves; one click continues them on the PC – web pages, YouTube videos and apps with a good website in the browser |
 | [2.1.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.1.0) | 2026-12-24 | Also works over the phone's hotspot; every network connection is encrypted (port 5555 is no longer used over the network) |
 | [2.0.8](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.8) | 2026-12-23 | The notification-area icon switches within about 2 seconds when the phone leaves the Wi-Fi (up to a minute before), and Phonecast reconnects within seconds when it is back; while not connected, the phone in the icon is grey as well as crossed out |
 | [2.0.7](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.7) | 2026-12-23 | New notification-area icon in the style of the Windows icons: a phone outline, crossed out while the phone is not connected; drawn to match the display scale |
