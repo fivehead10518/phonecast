@@ -55,6 +55,7 @@ static class Check
             if (pause()) { Tools.Log("Pruefung pausiert"); break; }
             string r = Probe(d, a.Package); if (r == null) continue;
             if (r == Refused && !healthy()) { Tools.Log("Pruefung ausgesetzt: Gegenprobe fehlgeschlagen"); break; }
+            if (r == Refused) { var there = d.Versions(); if (there == null || !there.ContainsKey(a.Package)) continue; }      // inzwischen deinstalliert: kein Urteil ueber die App
             Mark(a, r); changed = true;
         }
         return changed;

@@ -20,8 +20,8 @@ using System.Windows.Threading;
 using WinNative;
 
 [assembly: AssemblyTitle("Phonecast")]
-[assembly: AssemblyVersion("2.2.1.0")]
-[assembly: AssemblyFileVersion("2.2.1.0")]
+[assembly: AssemblyVersion("2.2.2.0")]
+[assembly: AssemblyFileVersion("2.2.2.0")]
 [assembly: AssemblyProduct("Phonecast")]
 
 sealed class AppInfo { public string Name, Package, Version = ""; public bool System; public int Category = -1; }
@@ -404,18 +404,20 @@ sealed class Device
     public Dictionary<string, int> Launchable()
     {
         var d = new Dictionary<string, int>(); string pkg = null;
-        foreach (string l in Tools.Adb("-s " + Target + " shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER", 15000).Split('\n'))
+        foreach (string l in Tools.Adb("-s " + Target + " shell \"cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER; echo @@E\"", 15000).Split('\n'))
         {
+            if (l.StartsWith("@@E")) return d;
             Match m = Regex.Match(l, @"^\s*packageName=(\S+)"); if (m.Success) { pkg = m.Groups[1].Value; if (!d.ContainsKey(pkg)) d[pkg] = -1; continue; }
             m = Regex.Match(l, @"^\s*category=(-?\d+)"); if (m.Success && pkg != null) d[pkg] = int.Parse(m.Groups[1].Value);
         }
-        return d;
+        return new Dictionary<string, int>();      // abgebrochene Antwort: lieber keine Liste als eine halbe
     }
+    // Alle installierten und eingeschalteten Pakete mit Version (rund 0,3 s). Ohne vollstaendige Antwort null: daraus darf niemand auf eine Deinstallation schliessen.
     public Dictionary<string, string> Versions()
     {
-        var d = new Dictionary<string, string>();
-        foreach (Match m in Regex.Matches(Tools.Adb("-s " + Target + " shell cmd package list packages --show-versioncode", 15000), @"package:(\S+) versionCode:(\d+)")) d[m.Groups[1].Value] = m.Groups[2].Value;
-        return d;
+        var d = new Dictionary<string, string>(); string r = Tools.Adb("-s " + Target + " shell \"cmd package list packages -e --show-versioncode --user current; echo @@E\"", 15000); if (!r.Contains("@@E")) return null;
+        foreach (Match m in Regex.Matches(r, @"package:(\S+) versionCode:(\d+)")) d[m.Groups[1].Value] = m.Groups[2].Value;
+        return d.ContainsKey("android") ? d : null;
     }
     public List<AppInfo> ListApps()
     {

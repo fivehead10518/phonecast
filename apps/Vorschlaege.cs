@@ -66,7 +66,7 @@ sealed class Suggestions
     readonly List<SuggestionTab> tabs = new List<SuggestionTab>(); readonly Dictionary<string, long> dismissed = new Dictionary<string, long>(); readonly Dictionary<string, DateTime> closed = new Dictionary<string, DateTime>();
     readonly DispatcherTimer gone = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
     List<Used> recent = new List<Used>(); volatile Device device; volatile bool on, ended; volatile Process events; int asked;
-    public Func<string, AppInfo> Find; public Func<string, bool> Casting; public Func<int> Windows; public Func<bool> Paused; public Action<string> Open; public Func<List<string>> Candidates;
+    public Func<string, AppInfo> Find; public Func<string, bool> Casting; public Func<int> Windows; public Func<bool> Paused; public Action<string> Open; public Action Moved; public Func<List<string>> Candidates;
     // Webseite je App, so wie sie am Handy zuletzt offen war (Seite.java); nur im Arbeitsspeicher, nie im Protokoll
     readonly Dictionary<string, string> pages = new Dictionary<string, string>(); volatile Process pager; volatile string asking = "";
     // Am PC im Browser besser aufgehoben, nie ein App-Fenster: die Seite, die am Handy offen ist, sonst die Startseite des Dienstes.
@@ -283,7 +283,7 @@ sealed class Suggestions
     void Follow(Device d)
     {
         var p = new Process { StartInfo = Tools.Psi("adb.exe", "-s " + d.Target + " logcat -b events -v raw -T 1 wm_task_to_front:I wm_task_removed:I wm_set_resumed_activity:I *:S") };
-        p.OutputDataReceived += delegate (object o, DataReceivedEventArgs e) { if (e.Data != null) kick.Set(); }; p.ErrorDataReceived += delegate { };
+        p.OutputDataReceived += delegate (object o, DataReceivedEventArgs e) { if (e.Data == null) return; kick.Set(); if (Moved != null) Moved(); }; p.ErrorDataReceived += delegate { };
         p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); events = p; if (ended || !on || d != device) StopEvents();
     }
     // Die Liste "Zuletzt verwendet" des Handys. hasTask: noch offen, nicht nur gemerkt. Ohne vollstaendige Antwort null.

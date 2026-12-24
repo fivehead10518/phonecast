@@ -1122,8 +1122,9 @@ sealed class Hub
 {
     readonly Dispatcher ui = Dispatcher.CurrentDispatcher; readonly List<CastWindow> casts = new List<CastWindow>();
     List<AppInfo> apps = new List<AppInfo>(); Device device; bool connecting, again, listing, loud; volatile bool checking; Process audio; volatile int open;
-    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed, hide, near; volatile bool locked; bool hiding;
+    readonly DispatcherTimer beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; DateTime tried, looked = DateTime.UtcNow, listed, hide, near, polled; volatile bool locked; bool hiding;
     public bool Sound; public Toast Note; public readonly Suggestions Hints = new Suggestions(); public Action Changed; public bool Connected { get { return device != null; } }
+    Dictionary<string, string> packages; string packagesOf; bool polling; long moved;      // Pakete des Handys beim letzten Nachsehen, um Aenderungen zu erkennen; moved: letzter App-Wechsel am Handy
     static string CacheFile { get { return Path.Combine(Tools.Data, "apps.txt"); } }
 
     public Hub()
@@ -1135,7 +1136,7 @@ sealed class Hub
         }
         catch { }
         CastWindow.ProtectedAtStart += delegate (string p) { ui.BeginInvoke((Action)delegate { AppInfo a = apps.FirstOrDefault(x => x.Package == p); if (a != null && a.Version != "") { Check.Mark(a, Check.Secure); SyncStart(); } }); };
-        Hints.Find = p => apps.FirstOrDefault(a => a.Package == p && Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok); Hints.Casting = p => casts.Any(w => w.Package == p); Hints.Windows = () => casts.Count; Hints.Candidates = () => apps.Where(a => Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok).Select(a => a.Package).ToList(); Hints.Paused = () => locked || checking; Hints.Open = p => OpenPackage(p, true); Hints.Start();
+        Hints.Find = p => apps.FirstOrDefault(a => a.Package == p && Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok); Hints.Casting = p => casts.Any(w => w.Package == p); Hints.Windows = () => casts.Count; Hints.Candidates = () => apps.Where(a => Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok).Select(a => a.Package).ToList(); Hints.Paused = () => locked || checking; Hints.Open = p => OpenPackage(p, true); Hints.Moved = delegate { Interlocked.Exchange(ref moved, DateTime.UtcNow.Ticks); }; Hints.Start();
         beat.Tick += delegate { Beat(); }; beat.Start(); Connect(false);
         foreach (ThreadStart t in new ThreadStart[] { Device.Track, Watch }) new Thread(t) { IsBackground = true }.Start();
         // PC wacht auf oder das Netz wechselt: gleich nachsehen
@@ -1143,7 +1144,7 @@ sealed class Hub
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { soon(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += delegate (object o, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) soon(); };
         // PC gesperrt: das Symbol sieht niemand, also Handy und PC schonen
-        Microsoft.Win32.SystemEvents.SessionSwitch += delegate (object o, Microsoft.Win32.SessionSwitchEventArgs e) { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) locked = true; else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) { locked = false; Hints.Look(); } };
+        Microsoft.Win32.SystemEvents.SessionSwitch += delegate (object o, Microsoft.Win32.SessionSwitchEventArgs e) { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) locked = true; else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) { locked = false; Interlocked.Exchange(ref moved, DateTime.UtcNow.Ticks); Hints.Look(); } };
     }
     // Ohne offenes Fenster jede Sekunde nachsehen, ob das Handy noch da ist, damit das Symbol im Infobereich stimmt. Offene Fenster merken es selbst.
     // Kommt das Handy ins WLAN zurueck, eine halbe Minute lang jede Sekunde suchen: Debugging schaltet es erst kurz danach wieder ein.
@@ -1173,6 +1174,7 @@ sealed class Hub
         if (connecting) return; DateTime now = DateTime.UtcNow;
         if (device == null) { bool waits = casts.Any(w => w.Waiting && w.Auto); if ((now - tried).TotalSeconds > (Device.Hurried ? (waits || now < near ? 1 : 10) : waits ? 5 : 60)) Connect(false); return; }
         if (now >= hide) HideNote();
+        long at = Interlocked.Read(ref moved); if ((now - polled).TotalSeconds > 60 || at > 0 && (now.Ticks - at) / TimeSpan.TicksPerSecond >= 4) Poll();
         foreach (CastWindow w in casts.Where(c => c.Waiting && c.Auto && !c.Checking).ToArray()) w.Attach(device);
         if (casts.Count == 0 && (now - looked).TotalSeconds > 60) CheckDevice();
     }
@@ -1215,28 +1217,73 @@ sealed class Hub
                 if (!list) StartCheck();
             });
             if (!list) return;
-            for (int i = 0; i < 150 && Thread.VolatileRead(ref CastWindow.Starting) > 0; i++) Thread.Sleep(100);      // wartende Fenster haben Vorrang vor der App-Liste
+            Reload(d);
+        });
+    }
+
+    // Wurde am Handy eine App deinstalliert, installiert oder aktualisiert? Jede Minute, dazu 4 s nach einem App-Wechsel am Handy:
+    // Deinstallieren laeuft immer ueber einen Dialog, und Android braucht danach noch einen Moment.
+    void Poll()
+    {
+        if (polling || listing || connecting || locked || device == null) return; polling = true; polled = DateTime.UtcNow; Interlocked.Exchange(ref moved, 0);
+        Device d = device; Dictionary<string, string> old = packagesOf == d.Serial ? packages : null; var mine = apps.Select(a => a.Package).ToList();
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            Dictionary<string, string> now = null;
             try
             {
-                List<AppInfo> l; lock (CastWindow.StartLock) l = d.ListApps();
-                // fester Filter, Teil 1: nur was das Handy selbst in seinem App-Menue fuehrt
-                Dictionary<string, int> launchable = d.Launchable(); Dictionary<string, string> versions = d.Versions();
-                if (l.Count > 0 && launchable.Count > 0)
-                {
-                    l = l.Where(a => launchable.ContainsKey(a.Package)).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-                    foreach (AppInfo a in l) { a.Category = launchable[a.Package]; string v; a.Version = versions.TryGetValue(a.Package, out v) ? v : ""; }
-                    File.WriteAllLines(CacheFile, l.Select(a => (a.System ? "1" : "0") + "\t" + a.Name + "\t" + a.Package + "\t" + a.Category + "\t" + a.Version).ToArray());
-                    ui.BeginInvoke((Action)delegate
-                    {
-                        apps = l; listed = DateTime.UtcNow;
-                        foreach (CastWindow w in casts.ToArray()) if (!l.Any(a => a.Package == w.Package)) { w.Close(); Missing(); }
-                    });
-                    Icons.Fetch(d, l);
-                }
+                now = d.Versions();
+                if (now != null && mine.Any(p => !now.ContainsKey(p))) { Thread.Sleep(1500); now = d.Versions(); }      // waehrend einer Aktualisierung kann eine App kurz fehlen: erst die zweite Antwort gilt
             }
-            catch (Exception ex) { Tools.Log("Liste: " + ex.Message); }
-            ui.BeginInvoke((Action)delegate { listing = false; Tell(); Tools.Log("bereit"); SyncStart(); StartCheck(); Hints.Look(); });
+            catch (Exception ex) { Tools.Log("Pakete: " + ex.Message); }
+            ui.BeginInvoke((Action)delegate
+            {
+                polling = false; if (now == null || device != d || listing || connecting) return;
+                if (old == null) { listing = true; ThreadPool.QueueUserWorkItem(delegate { Reload(d); }); return; }
+                var gone = new HashSet<string>(apps.Where(a => !now.ContainsKey(a.Package)).Select(a => a.Package));
+                if (gone.Count > 0)
+                {
+                    Tools.Log("Am Handy entfernt: " + string.Join(", ", gone)); apps = apps.Where(a => !gone.Contains(a.Package)).ToList(); Save(apps);
+                    foreach (string p in gone) old.Remove(p); CloseMissing(); SyncStart(); Hints.Apply();
+                }
+                // neu, oder eine bekannte App in anderer Version: die ganze Liste holen und die App pruefen. Aktualisierte Systemteile ohne Symbol zaehlen nicht.
+                var fresh = now.Where(p => { string was; return !old.TryGetValue(p.Key, out was) || was != p.Value && apps.Any(a => a.Package == p.Key); }).Select(p => p.Key).ToList();
+                if (fresh.Count == 0) { packages = now; return; }
+                Tools.Log("Am Handy neu oder aktualisiert: " + string.Join(", ", fresh)); listing = true; ThreadPool.QueueUserWorkItem(delegate { Reload(d); });
+            });
         });
+    }
+    void CloseMissing() { foreach (CastWindow w in casts.ToArray()) if (!apps.Any(a => a.Package == w.Package)) { w.Close(); Missing(); } }
+    static void Save(List<AppInfo> l)
+    {
+        try { File.WriteAllLines(CacheFile, l.Select(a => (a.System ? "1" : "0") + "\t" + a.Name + "\t" + a.Package + "\t" + a.Category + "\t" + a.Version).ToArray()); } catch (Exception ex) { Tools.Log("Liste speichern: " + ex.Message); }
+    }
+
+    // Ganze App-Liste holen, im Hintergrund; vorher listing setzen
+    void Reload(Device d)
+    {
+        for (int i = 0; i < 150 && Thread.VolatileRead(ref CastWindow.Starting) > 0; i++) Thread.Sleep(100);      // wartende Fenster haben Vorrang vor der App-Liste
+        try
+        {
+            Dictionary<string, string> versions = d.Versions();      // zuerst: was sich waehrend der Abfrage aendert, faellt beim naechsten Nachsehen auf
+            List<AppInfo> l; lock (CastWindow.StartLock) l = d.ListApps();
+            // fester Filter, Teil 1: nur was das Handy selbst in seinem App-Menue fuehrt
+            Dictionary<string, int> launchable = d.Launchable();
+            if (l.Count > 0 && launchable.Count > 0 && versions != null)
+            {
+                l.AddRange(apps.Where(a => versions.ContainsKey(a.Package) && launchable.ContainsKey(a.Package) && !l.Any(b => b.Package == a.Package)).Select(a => new AppInfo { System = a.System, Name = a.Name, Package = a.Package }).ToList());      // fehlt nur in der Liste, nicht am Handy
+                l = l.Where(a => launchable.ContainsKey(a.Package)).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                foreach (AppInfo a in l) { a.Category = launchable[a.Package]; string v; a.Version = versions.TryGetValue(a.Package, out v) ? v : ""; }
+                Save(l);
+                ui.BeginInvoke((Action)delegate
+                {
+                    apps = l; listed = polled = DateTime.UtcNow; packages = versions; packagesOf = d.Serial; CloseMissing();
+                });
+                Icons.Fetch(d, l);
+            }
+        }
+        catch (Exception ex) { Tools.Log("Liste: " + ex.Message); }
+        ui.BeginInvoke((Action)delegate { listing = false; Tell(); Tools.Log("bereit"); SyncStart(); StartCheck(); Hints.Look(); });
     }
 
     // Startmenue: nur gepruefte, brauchbare Apps. Noch ungepruefte behalten einen schon vorhandenen Eintrag bis zum Ergebnis.
