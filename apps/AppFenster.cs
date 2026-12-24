@@ -1153,10 +1153,10 @@ sealed class Hub
                 if (d == null)
                 {
                     Tell(); foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Wait(known ? "offline" : "nophone");
-                    if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, 5);
+                    if (tell && casts.Count == 0) Note.Tell(Lang.T("Handy nicht erreichbar", "Can't reach your phone"), Lang.T("Ist es im selben WLAN (oder dein PC im Hotspot des Handys) und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi (or this PC on the phone's hotspot) with Wireless debugging turned on?"), Lang.T("Erneut versuchen", "Try again"), delegate { Connect(true); }, 5);
                     return;
                 }
-                Tools.Log("Verbunden: " + d.Target); hide = DateTime.UtcNow.AddSeconds(2);      // Android zeigt den Debugging-Hinweis erst kurz nach dem Verbinden
+                Tools.Log("Verbunden: " + d.Target); if (casts.Count == 0) d.Prepare(); hide = DateTime.UtcNow.AddSeconds(2);      // Android zeigt den Debugging-Hinweis erst kurz nach dem Verbinden
                 foreach (CastWindow w in casts.ToArray()) if (w.Waiting && w.Auto) w.Attach(d);
                 list = !listing && (tell || (DateTime.UtcNow - listed).TotalMinutes > 10); listing |= list; UpdateAudio(); Tell();
                 if (tell && casts.Count == 0) Note.Tell(d.Model + Lang.T(" verbunden", " connected"), Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu."), null, null, 5);
@@ -1240,7 +1240,7 @@ sealed class Hub
         ThreadPool.QueueUserWorkItem(delegate
         {
             bool there = d.Alive();
-            ui.BeginInvoke((Action)delegate { if (device != d) return; if (!there) { device = null; Device.Hurry(); Tell(); Connect(false); } else StartCheck(); });      // Pruefung fortsetzen, wenn keine App mehr offen ist
+            ui.BeginInvoke((Action)delegate { if (device != d) return; if (!there) { device = null; Device.Hurry(); Tell(); Connect(false); } else { d.Prepare(); StartCheck(); } });      // Pruefung fortsetzen, wenn keine App mehr offen ist
         });
     }
 
@@ -1334,7 +1334,7 @@ static class Program
         var tray = new System.Windows.Forms.NotifyIcon { Icon = icon(), Text = "Phonecast", Visible = true, ContextMenu = menu };
         var showMenu = typeof(System.Windows.Forms.NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
         tray.MouseClick += delegate (object o, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left && showMenu != null) showMenu.Invoke(tray, null); };
-        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu.") : Lang.T("Ist es im selben WLAN und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi with Wireless debugging turned on?"), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, 5); };
+        Action showState = delegate { toast.Tell(hub.State, hub.Connected ? Lang.T("Die Apps deines Handys findest du im Startmenü.", "You'll find your phone's apps in the Start menu.") : Lang.T("Ist es im selben WLAN (oder dein PC im Hotspot des Handys) und „Debugging über WLAN“ eingeschaltet?", "Is it on the same Wi-Fi (or this PC on the phone's hotspot) with Wireless debugging turned on?"), hub.Connected ? null : Lang.T("Neu verbinden", "Reconnect"), hub.Connected ? null : (Action)delegate { hub.Connect(true); }, 5); };
         hub.Changed = delegate { status.Text = hub.State; tray.Icon = icon(); string t = "Phonecast: " + hub.State; tray.Text = t.Length > 63 ? t.Substring(0, 63) : t; };
         hub.Changed();
         Microsoft.Win32.UserPreferenceChangedEventHandler theme = delegate { app.Dispatcher.BeginInvoke((Action)delegate { tray.Icon = icon(); ApplyMenuTheme(); }); };

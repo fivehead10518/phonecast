@@ -19,6 +19,7 @@ param([long]$T0 = 0, [long]$Placeholder = 0)
 $ErrorActionPreference = 'Continue'
 $dir      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $adb      = Join-Path $dir 'adb.exe'
+$env:ADB_BURST_MODE = '1'      # falls dieses Fenster den adb-Server startet: Schnellmodus (siehe Tunnel.cs)
 $appId    = 'Phonecast'      # gleiche ID wie die Startmenü-Verknüpfung -> ein Taskleisten-Symbol
 $appName  = 'Phonecast'
 $launcher = Join-Path $dir 'Phonecast.exe'
@@ -130,12 +131,14 @@ function Connect-Device([string]$target) {
 }
 
 function Get-AdbDevices {
-    Invoke-Adb devices | Where-Object { $_ -match '^(\S+)\s+device$' } | ForEach-Object {
+    # Port 5555 uebers Netz waere unverschluesselt: nicht benutzen. 127.0.0.1 ist der verschluesselte Tunnel von PhonecastApps.
+    Invoke-Adb devices | Where-Object { $_ -match '^(\S+)\s+device$' -and ($Matches[1] -match '^127\.0\.0\.1:' -or $Matches[1] -notmatch ':5555$') } | ForEach-Object {
+        $null = $_ -match '^(\S+)\s+device$'
         [pscustomobject]@{ Id = $Matches[1]; Network = ($Matches[1] -match ':\d+$') }
     }
 }
 
-# Adressen von Geräten im Netz: Kabelloses Debugging (mDNS) und offener adb-Port im eigenen /24-Netz
+# Adressen von Geräten im Netz: Kabelloses Debugging (mDNS)
 function Get-NetworkTargets {
     $targets = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Invoke-Adb mdns services | Where-Object { $_ -match '_adb-tls-connect' })) {
@@ -144,19 +147,6 @@ function Get-NetworkTargets {
         # deren Verbindung stören, wenn beide gleichzeitig suchen (nach dem Standby).
         if ($cfg.serial -and $line -match '^\s*adb-(\S+)-[^-\s]+\s' -and $Matches[1] -ne $cfg.serial) { continue }
         if ($line -match '(\d+\.\d+\.\d+\.\d+:\d+)') { $targets.Add($Matches[1]) }
-    }
-    $myIps = [System.Net.Dns]::GetHostAddresses([System.Net.Dns]::GetHostName()) | Where-Object {
-        $_.AddressFamily -eq 'InterNetwork' -and -not $_.ToString().StartsWith('169.254.') -and $_.ToString() -ne '127.0.0.1'
-    }
-    foreach ($my in $myIps) {
-        $prefix = ($my.ToString() -split '\.')[0..2] -join '.'
-        $probes = foreach ($n in 1..254) {
-            $c = New-Object System.Net.Sockets.TcpClient
-            [pscustomobject]@{ Ip = "$prefix.$n"; Client = $c; Task = $c.ConnectAsync("$prefix.$n", $port) }
-        }
-        Start-Sleep -Milliseconds 1500
-        $probes | Where-Object { $_.Task.Status -eq 'RanToCompletion' } | ForEach-Object { $targets.Add("$($_.Ip):$port") }
-        $probes | ForEach-Object { $_.Client.Close() }
     }
     return $targets
 }
@@ -318,21 +308,6 @@ function Select-Device($list) {
     return $list[$page.SelectedRadio - 1000]
 }
 
-# USB-Gerät auf WLAN umstellen und per WLAN verbinden (sonst per USB weiter)
-function Use-UsbDevice($d) {
-    $ipLine = Invoke-Adb -s $d.Id shell ip -f inet addr show wlan0
-    if (($ipLine -join ' ') -match 'inet (\d+\.\d+\.\d+\.\d+)/') {
-        $ip = $Matches[1]
-        Invoke-Adb -s $d.Id tcpip $port | Out-Null
-        Start-Sleep -Seconds 2
-        for ($i = 0; $i -lt 5; $i++) {
-            $s = Connect-Device "${ip}:$port"; if ($s) { return @("${ip}:$port", $s) }
-            Start-Sleep -Seconds 1
-        }
-    }
-    return @($d.Id, $d.Serial)
-}
-
 function Find-Device {
     Invoke-Adb start-server | Out-Null
 
@@ -378,21 +353,15 @@ function Find-Device {
     $net = $connected | Where-Object Network | Select-Object -First 1
     if ($net) { Write-StartLog 'Gerät: bestehende WLAN-Verbindung'; return @($net.Id, $net.Serial) }
 
-    # 2. Zuletzt bekannte IP
-    if ($cfg.ip) {
-        $s = Connect-Device "$($cfg.ip):$port"; if ($s) { Write-StartLog 'Gerät: letzte IP (Port 5555)'; return @("$($cfg.ip):$port", $s) }
-        Write-StartLog 'letzte IP (Port 5555): nicht erreichbar'
-    }
-
     # 3. Letzte Adresse von Kabellosem Debugging (gilt, bis WLAN oder Debugging am Gerät neu eingeschaltet wird)
     if ($cfg.addr) {
         $s = Connect-Device $cfg.addr; if ($s) { Write-StartLog 'Gerät: letzte Adresse von Debugging über WLAN'; return @($cfg.addr, $s) }
         Write-StartLog 'letzte Adresse von Debugging über WLAN: nicht erreichbar'
     }
 
-    # 4. Per USB angeschlossen? -> WLAN-Modus einschalten und per WLAN verbinden
+    # 4. Per USB angeschlossen?
     $usb = $connected | Where-Object { -not $_.Network } | Select-Object -First 1
-    if ($usb) { Write-StartLog 'Gerät: USB'; return (Use-UsbDevice $usb) }
+    if ($usb) { Write-StartLog 'Gerät: USB'; return @($usb.Id, $usb.Serial) }
 
     # 5./6. Kabelloses Debugging (mDNS) oder neue IP im Heimnetz
     foreach ($t in (Get-NetworkTargets)) {
@@ -427,10 +396,10 @@ while ($true) {
     $page.Instruction = T 'Kein Android-Gerät gefunden' 'No Android device found'
     # Hinweis: Texte mit „…“ in einfachen Anführungszeichen (PowerShell 5.1 wertet „ und “ sonst als Stringende)
     $nl = [Environment]::NewLine
-    $page.Content = T ('• Ist das Gerät eingeschaltet und im selben WLAN wie dieser PC?' + $nl +
+    $page.Content = T ('• Ist das Gerät eingeschaltet und im selben WLAN wie dieser PC (oder der PC im Hotspot des Handys)?' + $nl +
                        '• Erstes Mal: „Debugging über WLAN“ einschalten und mit „Gerät koppeln …“ verbinden – oder das Gerät einmal per USB-Kabel anschließen („USB-Debugging“).' + $nl +
                        '• Schon verbunden gewesen: Ist „Debugging über WLAN“ bzw. „USB-Debugging“ in den Entwickleroptionen noch eingeschaltet?') `
-                      ('• Is the device turned on and on the same Wi-Fi network as this PC?' + $nl +
+                      ('• Is the device turned on and on the same Wi-Fi network as this PC (or this PC on the hotspot of the phone)?' + $nl +
                        '• First time: turn on "Wireless debugging" and connect with "Pair device …" – or connect the device once with a USB cable ("USB debugging").' + $nl +
                        '• Connected before: is "Wireless debugging" or "USB debugging" still turned on in Developer options?')
     $page.Buttons.Add([WinNative.TaskDialogButton]::new(201, (T 'Gerät koppeln …' 'Pair device …')))
@@ -446,9 +415,9 @@ while ($true) {
     if ($choice -ne 200) { exit }
 }
 $target, $serial = $found
-$ip = if ($target -match '^(\d+\.\d+\.\d+\.\d+):') { $Matches[1] } else { $cfg.ip }
+$ip = if ($target -match '^(?!127\.)(\d+\.\d+\.\d+\.\d+):') { $Matches[1] } else { $cfg.ip }
 # Adresse von Kabellosem Debugging merken (Port <> 5555); bei USB/5555 die bisherige behalten
-$addr = if ($target -match '^\d+\.\d+\.\d+\.\d+:(\d+)$' -and [int]$Matches[1] -ne $port) { $target } else { $cfg.addr }
+$addr = if ($target -match '^(?!127\.)\d+\.\d+\.\d+\.\d+:(\d+)$' -and [int]$Matches[1] -ne $port) { $target } else { $cfg.addr }
 $cfg.serial = $serial; $cfg.ip = $ip; $cfg.addr = $addr
 
 # Alles, was vom Gerät gebraucht wird, in einer einzigen Abfrage (jede adb-Abfrage kostet 0,1-0,3 s):

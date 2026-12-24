@@ -20,8 +20,8 @@ using System.Windows.Threading;
 using WinNative;
 
 [assembly: AssemblyTitle("Phonecast")]
-[assembly: AssemblyVersion("2.0.8.0")]
-[assembly: AssemblyFileVersion("2.0.8.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 [assembly: AssemblyProduct("Phonecast")]
 
 sealed class AppInfo { public string Name, Package, Version = ""; public bool System; public int Category = -1; }
@@ -92,36 +92,54 @@ sealed class Device
         }
         return json;
     }
+    static Device()
+    {
+        AdbTunnel.Adb = Tools.Adb; AdbTunnel.Log = Tools.Log; AdbTunnel.Dex = Path.Combine(Path.GetDirectoryName(Tools.Dir), "tunnel.dex");
+    }
+    // Verschluesselten Tunnel am Handy bereithalten (fuer den Hotspot des Handys, siehe Tunnel.cs). Laeuft im Hintergrund, nie waehrend ein Bild offen ist.
+    // Muss adb am Handy dafuer neu starten, bricht die Verbindung kurz ab; die uebliche Suche stellt sie wieder her und ruft das hier noch einmal auf.
+    static int preparing; static DateTime prepareAfter = DateTime.MinValue;
+    public void Prepare()
+    {
+        if (AdbTunnel.Local(Target) || DateTime.UtcNow < prepareAfter || Interlocked.Exchange(ref preparing, 1) == 1) return;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
+            {
+                string r = AdbTunnel.Setup(Serial, Target); if (r == "bereit" || r == "neu") { if (r == "neu") { Tools.Log("Tunnel: adb am Handy startet neu"); Hurry(); } return; }
+                Tools.Log("Tunnel: " + r); prepareAfter = DateTime.UtcNow.AddMinutes(r == "besetzt" ? 0.5 : 10);
+            }
+            catch (Exception ex) { Tools.Log("Tunnel: " + ex.Message); prepareAfter = DateTime.UtcNow.AddMinutes(10); }
+            finally { Interlocked.Exchange(ref preparing, 0); }
+        });
+    }
     public static Device Find()
     {
-        using (var asker = new Asker()) return Find(asker);
+        // Ist das Handy selbst der Hotspot dieses PCs? Laeuft neben der ganzen Suche her: gleich nach dem Wechsel meldet das Handy noch seinen
+        // Debugging-Port aus dem WLAN, und die Versuche dort kosteten 20 s (gemessen), bevor der Tunnel an die Reihe kam.
+        bool stop = false; string hot = null, serial = Field(Saved(), "serial");
+        if (serial != "") new Thread(delegate ()
+        {
+            while (!Volatile.Read(ref stop) && hot == null) { foreach (string g in AdbTunnel.Gateways()) if (AdbTunnel.Ping(serial, g, 1200)) Volatile.Write(ref hot, g); Thread.Sleep(300); }
+        }) { IsBackground = true }.Start();
+        try { using (var asker = new Asker()) return Find(asker, () => Volatile.Read(ref hot)); } finally { Volatile.Write(ref stop, true); }
     }
-    static Device Find(Asker asker)
+    static Device Find(Asker asker, Func<string> hotspot)
     {
         string json = Saved(), serial = Field(json, "serial"), ip = Field(json, "ip"), addr = Field(json, "addr"), model = Field(json, "model");
         if (serial == "") return null;
         var d = new Device { Serial = serial, Model = model == "" ? "Android" : model };
 
         var hosts = new List<string>(); if (!string.IsNullOrEmpty(found)) hosts.Add(found.Split(':')[0]); if (ip != "") hosts.Add(ip); hosts = hosts.Distinct().ToList();
-        asker.Start(serial, hosts); string list = Tools.Adb("devices", 8000);
+        asker.Start(serial, hosts); AdbTunnel.FastMode(); string list = Tools.Adb("devices", 8000);
         Func<string, Device> done = delegate (string t)
         {
             // alte, abgerissene Eintraege desselben Handys (gleiche Adresse, frueherer Port) aufraeumen
             string host = t.Split(':')[0];
-            foreach (Match m in Regex.Matches(list + Tools.Adb("devices", 4000), @"(?m)^(\S+):\d+\s+(?:offline|device)\s*$"))
+            if (!AdbTunnel.Local(t)) foreach (Match m in Regex.Matches(list + Tools.Adb("devices", 4000), @"(?m)^(\S+):\d+\s+(?:offline|device)\s*$"))
                 if (m.Groups[1].Value == host) { string old = m.Value.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)[0]; if (old != t) Tools.Adb("disconnect " + old, 3000); }
             if (t.Contains(":")) Remember(t); d.Target = t; return d;
         };
-        // Bestehende Verbindungen, das eigene Handy zuerst. Nach einem WLAN-Ausfall fuehrt adb die tote Verbindung noch als "device":
-        // erst den Port pruefen (0,6 s statt 2 s), und antwortet sie trotz offenem Port nicht, trennen - sonst bliebe "adb connect" daran haengen.
-        Func<string, bool> own = t => hosts.Contains(t.Split(':')[0]) || t.Contains(serial);
-        foreach (string t in Regex.Matches(list, @"(?m)^(\S+)\s+device\s*$").Cast<Match>().Select(m => m.Groups[1].Value).OrderBy(t => own(t) ? 0 : 1))
-        {
-            if (t == serial) return done(t);
-            if (t.Contains(":") && !PortOpen(t)) continue;
-            string s = Ask(t, 2000); if (s == serial) return done(t);
-            if (own(t) && (s == "" || s.Contains("error"))) Tools.Adb("disconnect " + t, 3000);
-        }
         var tried = new HashSet<string>();
         Func<string, bool> connect = delegate (string t)
         {
@@ -131,22 +149,43 @@ sealed class Device
                 Tools.Adb("connect " + t, 6000); string s = Ask(t, 4000); if (s == serial) return true;
                 bool other = s != "" && !s.Contains("error"); if (!other || !list.Contains(t + "\tdevice")) Tools.Adb("disconnect " + t, 3000);      // haengt noch an der abgerissenen Verbindung
                 if (other) break;      // ein anderes Geraet: war es schon verbunden, in Ruhe lassen
+                if (!AdbTunnel.Local(t) && hotspot() != null) break;
             }
             return false;
         };
+        Func<string, bool> tunneled = delegate (string t)
+        {
+            if (t == null) return false; if (list.Contains(t + "\t")) Tools.Adb("disconnect " + t, 3000);
+            if (!connect(t)) return false; Tools.Log("Tunnel zum Handy: " + AdbTunnel.HostOf(t)); return true;
+        };
+        Func<string> direct = () => { string g = hotspot(); string t = g == null ? null : AdbTunnel.Open(serial, new[] { g }, false); return tunneled(t) ? t : null; };
+        string hot = direct(); if (hot != null) return done(hot);
+        // Bestehende Verbindungen, das eigene Handy zuerst. Nach einem WLAN-Ausfall fuehrt adb die tote Verbindung noch als "device":
+        // erst den Port pruefen (0,6 s statt 2 s), und antwortet sie trotz offenem Port nicht, trennen - sonst bliebe "adb connect" daran haengen.
+        Func<string, bool> own = t => hosts.Contains(t.Split(':')[0]) || t.Contains(serial) || t == AdbTunnel.TargetOf(serial);
+        foreach (string t in Regex.Matches(list, @"(?m)^(\S+)\s+device\s*$").Cast<Match>().Select(m => m.Groups[1].Value).OrderBy(t => own(t) ? 0 : 1))
+        {
+            if (t == serial) return done(t);
+            if (!AdbTunnel.Secure(t)) continue;      // unverschluesselt (Port 5555): nicht benutzen
+            if (t.Contains(":") && !PortOpen(t)) { if (t == AdbTunnel.TargetOf(serial)) Tools.Adb("disconnect " + t, 3000); continue; }
+            string s = Ask(t, 2000); if (s == serial) return done(t);
+            if (own(t) && (s == "" || s.Contains("error"))) Tools.Adb("disconnect " + t, 3000);
+        }
         // Das Handy nennt seinen Port selbst, sobald es wieder im Netz ist (gemessen: nach 0,1 s)
         Func<string, bool> heard = delegate (string t)
         {
             if (t == null || tried.Contains(t) || !connect(t)) return false;
             Tools.Log("Handy meldet Port " + t.Split(':')[1]); return true;
         };
-        string told = asker.Wait(300); if (heard(told)) return done(told);
+        string told = asker.Wait(300); if ((hot = direct()) != null) return done(hot); if (heard(told)) return done(told);
         var tries = new List<string>();
         if (!string.IsNullOrEmpty(found)) tries.Add(found);
         tries.AddRange(Announced(serial));
-        if (ip != "") tries.Add(ip + ":5555");
         if (addr != "") tries.Add(addr);
-        foreach (string t in Together(tries.Distinct().Where(t => !list.Contains(t + "\tdevice") || own(t)), PortOpen)) if (connect(t)) return done(t);
+        foreach (string t in Together(tries.Distinct().Where(AdbTunnel.Secure).Where(t => !list.Contains(t + "\tdevice") || own(t)), PortOpen)) if (connect(t)) return done(t);
+        // Kein "Debugging ueber WLAN" zu finden (z. B. im Hotspot des Handys): der verschluesselte Tunnel
+        string tunnel = AdbTunnel.Open(serial, hosts, Hurried);
+        if (tunneled(tunnel)) return done(tunnel);
         told = asker.Wait(Hurried ? 2000 : 300); if (heard(told)) return done(told);
         // Reserve, falls das Handy auf Nachfrage schweigt. Debugging ueber WLAN waehlt bei jedem Einschalten einen neuen Port; mDNS kommt nicht in jedem Netz an.
         // Gesucht wird an der zuletzt benutzten Adresse und an der vom Hauptfenster gemerkten. Kurz nach einem Abriss oder auf Knopfdruck
@@ -158,7 +197,7 @@ sealed class Device
             int turn = 0;
             foreach (int port in OpenPorts(h))
             {
-                told = asker.Wait(0); if (heard(told)) return done(told);
+                if ((hot = direct()) != null) return done(hot); told = asker.Wait(0); if (heard(told)) return done(told);
                 if (port == 0)
                 {   // zwischendurch: hat sich das Handy inzwischen selbst gemeldet?
                     if (++turn % 4 == 0) foreach (string t in Announced(serial)) if (!tried.Contains(t) && PortOpen(t) && connect(t)) { Tools.Log("mDNS: Handy auf Port " + t.Split(':')[1] + " nach " + sw.ElapsedMilliseconds + " ms"); return done(t); }
@@ -225,7 +264,9 @@ sealed class Device
         return tasks.Where(x => x.ok.Result).Select(x => x.t);
     }
     // Antwortet der Port der Verbindung noch? (USB: immer ja)
-    public bool Reachable() { return !Target.Contains(":") || PortOpen(Target); }
+    public bool Reachable() { return !Target.Contains(":") || PortOpen(Far); }
+    // Adresse, unter der das Handy selbst antwortet: beim Tunnel nicht der oertliche Anschluss, der ist immer offen
+    string Far { get { string h = AdbTunnel.HostOf(Target); return h == null ? Target : h + ":" + AdbTunnel.Port; } }
     // adb meldet jede Aenderung an seiner Geraeteliste von selbst (track-devices); so faellt ein sauberer Abriss sofort auf
     public static readonly AutoResetEvent News = new AutoResetEvent(false); static volatile string listed;
     public static void Track()
@@ -257,7 +298,7 @@ sealed class Device
     {
         string l = listed; if (l != null && !l.Split('\n').Any(x => x.StartsWith(Target + "\tdevice", StringComparison.Ordinal))) return "adb";
         if (!Target.Contains(":")) return null;
-        string[] at = Target.Split(':'); int port = int.Parse(at[1]); var open = new List<IDisposable>(); var yes = new ManualResetEvent(false);
+        string[] at = Far.Split(':'); int port = int.Parse(at[1]); var open = new List<IDisposable>(); var yes = new ManualResetEvent(false);
         try
         {
             for (int i = 0; i < 6; i++)
@@ -273,7 +314,9 @@ sealed class Device
     // Ist das gemerkte Handy im Netz? Ohne Antwort wartet Windows bis zu 4 s und fragt in der Zeit mehrmals.
     public static bool Near()
     {
-        string f = found; string ip = !string.IsNullOrEmpty(f) && f.Contains(":") ? f.Split(':')[0] : Field(Saved(), "ip"); return ip != "" && Arp(ip).Result;
+        string f = found; string ip = !string.IsNullOrEmpty(f) && f.Contains(":") ? f.Split(':')[0] : Field(Saved(), "ip"); if (ip != "" && Arp(ip).Result) return true;
+        // im Hotspot des Handys ist es selbst das Gateway; ein Router antwortet auf diesem Port nicht
+        return Known() && AdbTunnel.Gateways().Any(g => AdbTunnel.PortOpen(g, 400));
     }
     static System.Threading.Tasks.Task<bool> Arp(string ip)
     {
@@ -287,7 +330,7 @@ sealed class Device
     static readonly string foundFile = Path.Combine(Tools.Data, "adresse.txt");
     static string found = File.Exists(foundFile) ? File.ReadAllText(foundFile).Trim() : null;
     static DateTime lastScan = DateTime.MinValue;
-    static void Remember(string t) { if (t == found) return; found = t; try { File.WriteAllText(foundFile, t); } catch { } }
+    static void Remember(string t) { if (t == found || AdbTunnel.Local(t) || AdbTunnel.Gateways().Contains(t.Split(':')[0])) return; found = t; try { File.WriteAllText(foundFile, t); } catch { } }      // im Hotspot die Adresse aus dem gewohnten WLAN behalten
     // Ist das Geraet ueberhaupt im Netz? Android beantwortet geschlossene Ports nicht und Pings im Stromsparen oft auch nicht (gemessen: 1 von 15).
     // Auf die Frage nach seiner Hardware-Adresse (ARP) muss es im selben Netz antworten; der Ping hilft nur ueber Netzgrenzen hinweg.
     [DllImport("iphlpapi.dll")] static extern int SendARP(uint ip, uint from, byte[] mac, ref int len);

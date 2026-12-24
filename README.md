@@ -21,7 +21,7 @@ keyboard of the PC, and Phonecast finds the device by itself, even after a new I
 
 - Windows 10 or 11
 - Android device with Android 11 or later (for *Wireless debugging*) – or Android 10 and older with a USB cable
-- PC and device on the same Wi-Fi network
+- PC and device on the same Wi-Fi network, or the PC on the hotspot of the phone (needs *USB debugging* turned on as well)
 
 ## First start (one time only)
 
@@ -72,6 +72,10 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
 
 - *Wireless debugging* and *USB debugging* give connected PCs far-reaching access to the device. Pair only with
   your own PC; if you no longer use Phonecast, turn off debugging and the developer options again.
+- The connection over the network is always encrypted: either Android's *Wireless debugging* (TLS) or Phonecast's own tunnel
+  (TLS 1.2, both sides check each other's certificate). For the tunnel, Phonecast starts a small helper on the device – no app is
+  installed – and opens adb's port 5555 there. That port stays open until the device restarts and only lets in PCs you
+  have allowed; Phonecast itself never sends anything to it over the network. The keys are in `%LOCALAPPDATA%\AdbTunnel`.
 - No data is sent to the internet – everything runs locally between the PC and the device. To find the device
   again, Phonecast only checks your own local network.
 - Stored: the selected device (serial number, last addresses, model name, window position) in
@@ -84,6 +88,8 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
 
 - Device not found: is *Wireless debugging* still on? (Android sometimes turns it off after a Wi-Fi change.) Are the
   PC and the device on the same network?
+- Not found on the phone's hotspot: after the phone restarts, Phonecast has to connect once over the usual Wi-Fi or USB; it
+  then prepares the hotspot connection by itself. *USB debugging* must be on.
 - Letters such as Z/Y or umlauts come out wrong: choose your layout once on the device under
   *Settings → System → Keyboard → Physical keyboard*.
 
@@ -93,6 +99,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
+| [2.1.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.1.0) | 2026-12-24 | Also works over the phone's hotspot; every network connection is encrypted (port 5555 is no longer used over the network) |
 | [2.0.8](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.8) | 2026-12-23 | The notification-area icon switches within about 2 seconds when the phone leaves the Wi-Fi (up to a minute before), and Phonecast reconnects within seconds when it is back; while not connected, the phone in the icon is grey as well as crossed out |
 | [2.0.7](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.7) | 2026-12-23 | New notification-area icon in the style of the Windows icons: a phone outline, crossed out while the phone is not connected; drawn to match the display scale |
 | [2.0.6](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.6) | 2026-12-23 | The notice "Wireless debugging connected" on the phone now stays hidden whenever Phonecast is connected, not only while the whole-screen window is open |

@@ -2,7 +2,7 @@
 # Benoetigt nur Windows (C#-Compiler von .NET Framework 4.x ist enthalten), keinen Download.
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '2.0.8'
+$version = '2.1.0'
 $appId   = 'Phonecast'
 $src     = $PSScriptRoot
 $publish = Join-Path (Split-Path -Parent $src) 'publish'          # Ziel: nur das ZIP zum Verteilen
@@ -37,8 +37,8 @@ $fw = Split-Path $csc; $wpf = Join-Path $fw 'WPF'; $meta = Join-Path $env:WINDIR
 Invoke-Csc /target:winexe "/win32icon:$icon" "/win32manifest:$mani" "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" `
     "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$fw\System.Xaml.dll" /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
     "/r:$fw\System.Runtime.dll" "/r:$fw\System.Runtime.InteropServices.WindowsRuntime.dll" "/r:$fw\System.Runtime.WindowsRuntime.dll" "/r:$meta\Windows.Foundation.winmd" "/r:$meta\Windows.Data.winmd" "/r:$meta\Windows.UI.winmd" `
-    "/out:$phoneOut\PhonecastApps.exe" (Get-ChildItem $phone -Filter *.cs | ForEach-Object FullName)
-Copy-Item (Join-Path $phone 'icons.dex') $phoneOut
+    "/out:$phoneOut\PhonecastApps.exe" /r:System.Security.dll (Get-ChildItem $phone -Filter *.cs | ForEach-Object FullName) (Join-Path $src 'shared\tunnel\Tunnel.cs')
+Copy-Item (Join-Path $phone 'icons.dex'), (Join-Path $src 'shared\tunnel\tunnel.dex') $phoneOut
 Copy-Item (Join-Path $src 'third_party\scrcpy-5.1\*') (Join-Path $phoneOut 'scrcpy') -Exclude 'scrcpy-server'
 Copy-Item (Join-Path $src 'third_party\scrcpy\adb*'), (Join-Path $src 'third_party\scrcpy\AdbWin*') (Join-Path $phoneOut 'scrcpy')      # adb: dieselbe Datei wie fuer das Hauptfenster
 & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $phone 'server-anpassen.ps1') `
