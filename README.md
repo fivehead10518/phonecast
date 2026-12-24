@@ -3,7 +3,7 @@
 Use your Android phone's apps on your Windows PC, each in its own window, over Wi-Fi or USB.
 
 <p align="center">
-  <img src="docs/how-it-works.svg" width="800" alt="A Windows PC next to an Android phone, connected over Wi-Fi: the same three apps from the phone open in three windows of different sizes on the PC, each with its own taskbar button.">
+  <img src="docs/how-it-works.svg" width="800" alt="A Windows PC next to an Android phone: a chat app from the phone runs in its own window on the PC, and one click in the taskbar continues the map that is open on the phone.">
 </p>
 
 [![Latest release](https://img.shields.io/github/v/release/fivehead10518/phonecast?label=latest%20release)](https://github.com/fivehead10518/phonecast/releases/latest)
@@ -33,10 +33,6 @@ Use your Android phone's apps on your Windows PC, each in its own window, over W
 4. On the phone, tap *Wireless debugging → Pair device with pairing code* and enter the code on the PC.
 
 ## Continue on your PC
-
-<p align="center">
-  <img src="docs/continue-on-pc.svg" width="800" alt="A map with a route is open on an Android phone. The Windows taskbar suggests this app and two others, each with a small phone badge; one click opens the map on the PC with the same route.">
-</p>
 
 - **Pick up where you left off:** the apps you are using on your phone appear in the Windows taskbar. Click one to continue.
 - **Open it your way:** as a Windows app, web app, website or the app from your phone.
