@@ -212,7 +212,7 @@ sealed class CastWindow : Window
     AppInfo app; string first; Process proc; IntPtr stream, frame; int display = -1, busy; bool live, restricted = true, judged, seen, everFree, told; string why = ""; int chromeW = -1, chromeH, dens = 480, sentW, sentH; double zoomNow = 1; SizeLink link; DateTime sized = DateTime.MinValue; readonly DispatcherTimer resize = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) }; readonly Stopwatch since = new Stopwatch(); TextBlock cardGlyph, cardHead, cardText; public static event Action<string> ProtectedAtStart; volatile bool again; Process events; string[] tasksNow = new string[0]; readonly HashSet<string> ran = new HashSet<string>();
     readonly Image icon = new Image { Width = 16, Height = 16 }, splash = new Image { Width = 96, Height = 96 };
     readonly TextBlock title; readonly Border host, card; readonly Button backBtn; const int Bar = 32;
-    readonly DispatcherTimer poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) }, focus = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+    readonly DispatcherTimer poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) }, focus = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
     [DllImport("dwmapi.dll")] static extern bool DwmDefWindowProc(IntPtr h, int m, IntPtr w, IntPtr l, out IntPtr r);
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] static extern IntPtr DefWindowProc(IntPtr h, int m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
@@ -254,8 +254,12 @@ sealed class CastWindow : Window
         RenderOptions.SetBitmapScalingMode(splash, BitmapScalingMode.HighQuality); RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         veil = new Image { Stretch = Stretch.Fill, Visibility = Visibility.Collapsed }; soft = new Image { Stretch = Stretch.Fill, Opacity = 0 }; foreach (var i in new[] { veil, soft }) RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.Linear); tint = new Border { Background = Look.Page, Opacity = 0 };
         inner.ClipToBounds = true; inner.Children.Add(veil); inner.Children.Add(soft); inner.Children.Add(tint); inner.Children.Add(splash);
-        var wait = Look.Label(Lang.T("Das Handy schickt noch kein Bild. Bleibt es dabei: Handy kurz entsperren.", "Your phone isn't sending a picture yet. If this persists, unlock it briefly."), 14, 20, Look.Font, FontWeights.Normal, Look.Text); wait.TextAlignment = TextAlignment.Center; wait.TextWrapping = TextWrapping.Wrap;
-        late = new Border { Child = wait, Background = Look.Page, CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(16, 200, 16, 0), MaxWidth = 320, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
+        // Handy schickt noch kein Bild: frei auf dem unscharfen Bild, gestaltet wie die Hinweisseite
+        late = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(24), Visibility = Visibility.Collapsed };
+        late.Children.Add(lateIcon); RenderOptions.SetBitmapScalingMode(lateIcon, BitmapScalingMode.HighQuality);
+        var lateHead = Look.Label(Lang.T("Warte auf dein Handy …", "Waiting for your phone …"), 20, 28, Look.Title, FontWeights.SemiBold, Look.Text); lateHead.Margin = new Thickness(0, 16, 0, 4);
+        var lateText = Look.Label(Lang.T("Das Bild erscheint gleich. Bleibt es aus, entsperre dein Handy kurz.", "The picture appears in a moment. If it doesn't, unlock your phone briefly."), 14, 20, Look.Font, FontWeights.Normal, Look.Soft);
+        foreach (var t in new[] { lateHead, lateText }) { t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.Wrap; late.Children.Add(t); }
         inner.Children.Add(late); inner.Children.Add(card); fade.Tick += delegate { Fade(); };
         host = new Border { Background = Look.Page, Child = inner };
         var all = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); all.Children.Add(bar); all.Children.Add(host); Content = all;
@@ -341,7 +345,7 @@ sealed class CastWindow : Window
     }
     public void Stop() { Process p = proc; Close(); if (p != null) Finish(p); }
 
-    void Show(AppInfo a) { app = a; lock (ran) ran.Add(a.Package); Title = a.Name; title.Text = a.Name; icon.Source = AppIcons.Draw(a, 32); Icon = AppIcons.ForWindow(a); if (frame != IntPtr.Zero) { Entries.Tag(frame, a); Fit(); } splash.Source = cardIcon.Source = Icons.Get(a); }
+    void Show(AppInfo a) { app = a; page = ""; formed = false; lock (ran) ran.Add(a.Package); Title = a.Name; title.Text = a.Name; icon.Source = AppIcons.Draw(a, 32); Icon = AppIcons.ForWindow(a); if (frame != IntPtr.Zero) { Entries.Tag(frame, a); Fit(); } splash.Source = cardIcon.Source = lateIcon.Source = Icons.Get(a); }
     int Inset() { uint d = GetDpiForWindow(frame); return GetSystemMetricsForDpi(33, d) + GetSystemMetricsForDpi(92, d); }      // so weit ragt ein maximiertes Fenster ueber den Bildschirm hinaus
     int Px(double v) { return (int)Math.Round(v * GetDpiForWindow(frame) / 96.0); }
 
@@ -360,7 +364,7 @@ sealed class CastWindow : Window
             DefWindowProc(h, m, w, l); double[] v = Sizes(); Win.RECT mx;
             Marshal.WriteInt32(l, 24, Px(MinWidth)); Marshal.WriteInt32(l, 28, Px(MinHeight));
             int tw = Marshal.ReadInt32(l, 32) - chromeW, th = Marshal.ReadInt32(l, 36) - chromeH, cw = tw, ch = th;
-            if (!Fills(v, tw, th)) { if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); } if (v[0] > 0) cw = Math.Min(cw, (int)(ch * v[0])); else ch = Math.Min(ch, (int)(cw / -v[0])); }
+            if (!Fills(v, tw, th)) { Narrow(v, ref cw, ref ch); if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); } if (v[0] > 0) cw = Math.Min(cw, (int)(ch * v[0])); else ch = Math.Min(ch, (int)(cw / -v[0])); }
             Marshal.WriteInt32(l, 32, Math.Max(cw + chromeW, Px(MinWidth))); Marshal.WriteInt32(l, 36, Math.Max(ch + chromeH, Px(MinHeight)));
             Win.RECT mon, work; Win.MonitorOf(h, out mon, out work);
             if (MaxRect(out mx)) { Marshal.WriteInt32(l, 8, mx.R - mx.L); Marshal.WriteInt32(l, 12, mx.B - mx.T); Marshal.WriteInt32(l, 16, mx.L - mon.L); Marshal.WriteInt32(l, 20, mx.T - mon.T); }
@@ -467,7 +471,7 @@ sealed class CastWindow : Window
     }
     // Groessenwechsel: Bis das Handy in der neuen Groesse gezeichnet hat, liegt das letzte Bild weich unscharf im Fenster, in der Mitte das App-Symbol.
     // Weichgezeichnet wird nur einmal je Aufnahme: ein BlurEffect rechnete bei jedem Schritt neu, das Fenster folgte der Maus dann nur halb so oft wie ein normales.
-    readonly Image veil, soft; readonly Border tint, late; BitmapSource sharpNow, softNow; bool early, edge;
+    readonly Image veil, soft; readonly Border tint; readonly StackPanel late; readonly Image lateIcon = new Image { Width = 64, Height = 64 }; BitmapSource sharpNow, softNow; bool early, edge;
     readonly DispatcherTimer fade = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
     int veilW, veilH; bool covered, dragging, sizing, held; double alpha = 1; volatile int texW, texH; DateTime changed, texAt; Stopwatch step = new Stopwatch();
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
@@ -477,18 +481,23 @@ sealed class CastWindow : Window
     {
         changed = DateTime.UtcNow; if (covered) return;
         if (alpha > .95) { if (!early) Snapshot(); veil.Source = sharpNow; soft.Source = softNow; } Forget();      // sonst liegt das vorige Bild noch darunter
-        covered = held = true; alpha = 0; veil.Visibility = Visibility.Visible;
+        Late(false); covered = held = true; alpha = 0; veil.Visibility = Visibility.Visible;
         int seen2 = 0; EventHandler drawn = null; drawn = delegate { if (++seen2 < 3) return; CompositionTarget.Rendering -= drawn; held = false; if (!live) return; if (covered) SetLayeredWindowAttributes(stream, 0, 0, 2); Place(); }; CompositionTarget.Rendering += drawn;      // erst ausblenden, wenn die Momentaufnahme wirklich gezeichnet ist
         Soften(1, .45, 160); step.Restart(); fade.Start();
     }
     void Forget() { early = false; sharpNow = softNow = null; }
     bool cardStays;
-    void Clear() { if (cardStays) { cardStays = false; SetCard(""); card.Visibility = Visibility.Collapsed; } late.Visibility = Visibility.Collapsed; splash.Visibility = Visibility.Visible; veil.Source = soft.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
+    void Clear() { if (cardStays) { cardStays = false; SetCard(""); card.Visibility = Visibility.Collapsed; } Late(false); veil.Source = soft.Source = null; veil.Visibility = Visibility.Collapsed; Soften(0, 0, 1); }
     void Soften(double blurred, double shade, int ms)
     {
         var t = new Duration(TimeSpan.FromMilliseconds(ms)); var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         soft.BeginAnimation(OpacityProperty, new DoubleAnimation(blurred, t) { EasingFunction = ease }); tint.BeginAnimation(OpacityProperty, new DoubleAnimation(shade, t) { EasingFunction = ease });
         splash.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, t) { EasingFunction = ease });
+    }
+    void Late(bool on)
+    {
+        late.Visibility = on ? Visibility.Visible : Visibility.Collapsed; splash.Visibility = on ? Visibility.Hidden : Visibility.Visible; if (!on) return;
+        var t = new Duration(TimeSpan.FromMilliseconds(350)); late.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, t)); tint.BeginAnimation(OpacityProperty, new DoubleAnimation(.6, t));
     }
     void Snapshot() { Shoot(stream, true, out sharpNow, out softNow); }
     static void Shoot(IntPtr stream, bool both, out BitmapSource sharpNow, out BitmapSource softNow)
@@ -551,10 +560,9 @@ sealed class CastWindow : Window
             if (dragging || !(fits && idle > 450 && (now - texAt).TotalMilliseconds > 300) && idle < 4500) return;      // die App braucht nach dem Wechsel noch einen Moment zum Neuzeichnen
             if (!fits && link != null && (link.Empty || link.SizeAt < sized && idle < 10000))
             {   // bei gesperrtem Handy bleibt das Bild nach einem Wechsel oft sekundenlang aus: weiter verdecken, sonst waere das alte Bild auf die neue Groesse verzerrt
-                if (late.Visibility != Visibility.Visible) { late.Visibility = Visibility.Visible; Tools.Log("noch kein Bild in neuer Groesse: bleibt verdeckt"); }
+                if (late.Visibility != Visibility.Visible) { Late(true); Tools.Log("noch kein Bild in neuer Groesse: bleibt verdeckt"); }
                 return;
             }
-            late.Visibility = Visibility.Collapsed;
             covered = false; Tools.Log("neue Groesse da nach " + (int)idle + " ms" + (fits ? "" : " (Wartezeit abgelaufen)"));
         }
         alpha = Math.Min(1, alpha + dt / 200); SetLayeredWindowAttributes(stream, 0, (byte)Math.Round(255 * alpha), 2);
@@ -565,6 +573,7 @@ sealed class CastWindow : Window
     // 1 = App nur im Hochformat: sie fuellt jede Flaeche, die nicht breiter als hoch ist (-1: nur im Querformat, umgekehrt). In einer falsch liegenden
     // Flaeche W x H zeichnet Android sie nur H * H / W breit; dieses Verhaeltnis haengt also allein vom Fenster ab und taugt nicht als Grenze.
     // Ab 600 dp kurzer Seite setzt Android die Vorgabe bei den meisten Apps ausser Kraft. immer = 1: bei dieser App nicht.
+    // immer = 2: setzt sie ausser Kraft, aber die App ist fuer so grosse Flaechen nicht gemacht und malt z. B. selbst schwarze Balken: darunter bleiben.
     const int WideDp = 600;
     static Dictionary<string, double[]> fits; static readonly string FitFile = Path.Combine(Tools.Data, "groesse.txt");
     static double[] FitOf(string p)
@@ -590,7 +599,7 @@ sealed class CastWindow : Window
     void Learn(string p, int bw, int bh, int dw, int dh)
     {
         bool narrow = bw < dw - 6, low = bh < dh - 6; if (!narrow && !low) return;      // duenne Raender beim Verkleinern zaehlen nicht
-        double[] old = FitOf(p), v; double z = Zoom(), always = ShortDp(dw, dh) >= WideDp || old != null && old[3] == 1 && Math.Sign(old[0]) == (narrow ? 1 : -1) ? 1 : 0;
+        double[] old = FitOf(p), v; double z = Zoom(), always = ShortDp(dw, dh) >= WideDp || old != null && old[3] == 1 && Math.Sign(old[0]) == (narrow ? 1 : -1) ? 1 : 0; if (old != null && old[3] == 2 && Math.Sign(old[0]) == (narrow ? 1 : -1)) always = 2;
         if (narrow && low)
         {   // verkleinert uebertragenes Bild: nur das Verhaeltnis stimmt, sonst wuerde die Grenze mit jedem Mal kleiner
             bool whole = !Shrunk(dw, dh); if (!whole && old != null && old[1] > 0) return;
@@ -605,8 +614,24 @@ sealed class CastWindow : Window
     }
     static void Store(string p, double[] v)
     {
-        fits[p] = v; Tools.Log("Groesse " + p + ": " + v[0].ToString("0.000", CultureInfo.InvariantCulture) + (v[1] > 0 ? ", hoechstens " + v[1] + "x" + v[2] : "") + (v[3] == 0 ? ", nur unter " + WideDp + " dp" : ""));
+        fits[p] = v; Tools.Log("Groesse " + p + ": " + v[0].ToString("0.000", CultureInfo.InvariantCulture) + (v[1] > 0 ? ", hoechstens " + v[1] + "x" + v[2] : "") + (v[3] == 0 ? ", nur unter " + WideDp + " dp" : v[3] == 2 ? ", Fenster bleibt unter " + WideDp + " dp" : "")); Save();
+    }
+    static void Save()
+    {
         try { File.WriteAllLines(FitFile, fits.Select(x => x.Key + "\t" + string.Join("\t", x.Value.Select(d => d.ToString("0.####", CultureInfo.InvariantCulture)).ToArray())).ToArray()); } catch { }
+    }
+    // Verlangt die App Hoch- oder Querformat und Android haelt sich ab 600 dp nicht daran, laeuft sie in einer Form, fuer die sie nicht gemacht ist.
+    // Ein Kennzeichen fuer selbst gemalte Balken gibt es nicht, die verlangte Ausrichtung ist der einzige Hinweis. Es zaehlt die erste Seite, die stehen bleibt:
+    // eine einzelne Hochformat-Seite in einer sonst freien App soll das Fenster nicht verkleinern.
+    string page = ""; DateTime pageAt; int form; bool formed;      // form: 1 hoch, -1 quer, 0 frei
+    void Shape(string p, string activity, int asks, bool boxed)
+    {
+        DateTime now = DateTime.UtcNow; string at = p + "/" + activity; if (at != page) { page = at; pageAt = now; return; }
+        if ((now - pageAt).TotalSeconds < 1.5 || (now - sized).TotalSeconds < 1.5) return;
+        double[] v = FitOf(p); if (!formed) { formed = true; form = asks; if (asks == 0 && v != null && v[3] == 2) { fits.Remove(p); Tools.Log("Groesse " + p + ": wieder frei"); Save(); return; } }
+        if (form == 0 || asks != form || boxed || v != null && (v[3] != 0 || v[1] > 0)) return;
+        Int32Rect a = Area(); if (texW <= 0 || ShortDp(a.Width, a.Height) < WideDp) return;
+        Store(p, new double[] { form, 0, 0, 2 }); Fit();
     }
     // Unter 600 dp frieren manche Apps in der Groesse ein, die sie gerade haben. Fuellen sie wieder ein grosses Fenster (oder starten neu), gilt das nicht mehr.
     static void Thaw(string p) { double[] v = FitOf(p); if (v != null && v[3] == 0 && (v[1] > 0 || Math.Abs(v[0]) != 1)) Store(p, new double[] { Math.Sign(v[0]), 0, 0, 0 }); }
@@ -618,9 +643,11 @@ sealed class CastWindow : Window
     int ShortDp(int cw, int ch) { int w, h; Scale(cw, ch, Zoom(), dens, limit, out w, out h); return Math.Min(w, h) * 160 / dens; }
     bool Shrunk(int cw, int ch) { int w, h; Scale(cw, ch, Zoom(), dens, limit, out w, out h); return Math.Max(w, h) < Math.Max(cw, ch) * dens / 160.0 / Zoom() - 4; }
     bool Fills(double[] v, int cw, int ch) { return v[3] == 0 && ShortDp(cw, ch) >= WideDp; }
+    // immer = 2: kurze Seite unter 600 dp halten
+    void Narrow(double[] v, ref int cw, ref int ch) { if (v[3] != 2) return; int most = (int)((WideDp - 1) * Zoom()); if (v[0] > 0) cw = Math.Min(cw, most); else ch = Math.Min(ch, most); }
     void Limit(double[] v, ref int cw, ref int ch, bool exact)
     {
-        if (Fills(v, cw, ch)) return;
+        if (Fills(v, cw, ch)) return; Narrow(v, ref cw, ref ch);
         if (v[1] > 0) { cw = Math.Min(cw, (int)v[1]); ch = Math.Min(ch, (int)v[2]); }
         double q = v[0];
         if (q > 0) { if (cw > ch * q) cw = (int)(ch * q); else if (exact && ch > cw / q) ch = (int)(cw / q); }
@@ -642,6 +669,11 @@ sealed class CastWindow : Window
         Win.RECT wr; Win.GetWindowRect(frame, out wr);
         if (WindowState == WindowState.Maximized) { Win.RECT m; if (MaxRect(out m) && (m.L != wr.L || m.R != wr.R || m.T != wr.T || m.B != wr.B)) Win.SetWindowPos(frame, IntPtr.Zero, m.L, m.T, m.R - m.L, m.B - m.T, 0x4 | 0x10); return; }
         if (dragging) return;      // beim Ziehen gilt WM_SIZING
+        if (IsWindowArranged(frame))
+        {   // rechts angedockt, aber schmaler als der Platz: an den rechten Rand statt an die Bildschirmmitte
+            Win.RECT mon, work; Win.MonitorOf(frame, out mon, out work); int ins = Inset(), to = work.R + ins - Px(1) - (wr.R - wr.L);
+            if (wr.L + ins >= (work.L + work.R) / 2 - Px(4) && to - wr.L > Px(4)) { Win.SetWindowPos(frame, IntPtr.Zero, to, wr.T, 0, 0, 0x1 | 0x4 | 0x10); return; }
+        }
         int fw = 2 * Inset(), fh = Px(Bar) + Inset(), aw = wr.R - wr.L - fw, ah = wr.B - wr.T - fh, cw = aw, ch = ah; Limit(v, ref cw, ref ch, v[1] > 0);
         if (Math.Abs(cw - aw) <= 2 && Math.Abs(ch - ah) <= 2) return;
         int w = cw + fw, h = ch + fh;
@@ -709,6 +741,8 @@ sealed class CastWindow : Window
     // Ist der Rahmen vorne (Klick auf die Titelleiste, Alt+Tab), bekommt das Bild die Tastatur
     void GiveFocus()
     {
+        // Windows-Taste: Win+Pfeil dockt nur den Rahmen an, das Bild kann Windows nicht andocken. Nach dem Loslassen bekommt es die Tastatur zurueck
+        if (((GetAsyncKeyState(0x5B) | GetAsyncKeyState(0x5C)) & 0x8000) != 0) { if (live && GetForegroundWindow() == stream) Win.SetForegroundWindow(frame); return; }
         if (live && !restricted && WindowState != WindowState.Minimized && (GetAsyncKeyState(1) & 0x8000) == 0 && (GetAsyncKeyState(0x12) & 0x8000) == 0 && GetForegroundWindow() == frame) Win.SetForegroundWindow(stream);
     }
 
@@ -907,7 +941,7 @@ sealed class CastWindow : Window
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate();
         if (live && !same) Launch(a);
     }
-    static string TaskQuery(int d) { return "dumpsys activity activities | sed -n '/^Display #" + d + " /,/^Display #/p' | grep -E '^Display #|^  . Task|topResumedActivity=|^ +bounds=Rect|areBoundsLetterboxed='"; }
+    static string TaskQuery(int d) { return "dumpsys activity activities | sed -n '/^Display #" + d + " /,/^Display #/p' | grep -E '^Display #|^  . Task|topResumedActivity=|^ +bounds=Rect|areBoundsLetterboxed=|requestedOrientation='"; }
     static string[] TaskIds(string r) { return Regex.Matches(r, @"Task\{\S+ #(\d+) ").Cast<Match>().Select(m => m.Groups[1].Value).ToArray(); }
     void Launch(AppInfo a)
     {
@@ -986,6 +1020,7 @@ sealed class CastWindow : Window
                     int L = int.Parse(bd.Groups[1].Value), T = int.Parse(bd.Groups[2].Value), R = int.Parse(bd.Groups[3].Value), B = int.Parse(bd.Groups[4].Value);
                     if (R > L && B > T) { bw = R - L; bh = B - T; }
                 }
+                Match ask = Regex.Match(part[0], @"requestedOrientation=SCREEN_ORIENTATION_\w*?(PORTRAIT|LANDSCAPE)?\s"); int asks = ask.Groups[1].Value == "PORTRAIT" ? 1 : ask.Groups[1].Value == "LANDSCAPE" ? -1 : 0;
                 // Sperre: Abfrage von Android (Fingerabdruck, Gesicht, PIN), eine Sperrseite der App oder das ganze Handy gesperrt
                 bool prompt = Regex.IsMatch(part[1], @"Window\{\S+ u\d+ BiometricPrompt\}"), phoneLocked = part[3].Contains("deviceLocked=1");
                 bool gate = top.Success && Regex.IsMatch(top.Groups[2].Value, @"(?i)(gatekeeper|applock|lockscreen|unlock|passcode|pincode|biometric)[\w$]*$");
@@ -1025,6 +1060,7 @@ sealed class CastWindow : Window
                     if (secure && !everFree && !told && app.Package == first) { told = true; if (ProtectedAtStart != null) ProtectedAtStart(app.Package); }      // schon die erste Seite ist geschuetzt: kuenftig kein Eintrag
                     if (shown && top.Success && lb.Success && bw == 0 && !restricted) { Int32Rect big = Area(); if (texW > 0 && ShortDp(big.Width, big.Height) >= WideDp && (DateTime.UtcNow - sized).TotalSeconds > 1.5) Thaw(top.Groups[1].Value); }
                     if (bw > 0 && top.Success && !restricted && WindowState != WindowState.Minimized) { Int32Rect ar = Area(); int aw, ah; Wanted(out aw, out ah); if (aw == sentW && ah == sentH && (DateTime.UtcNow - sized).TotalSeconds > 1.5) Learn(top.Groups[1].Value, (int)Math.Round((double)bw * ar.Width / sentW), (int)Math.Round((double)bh * ar.Height / sentH), ar.Width, ar.Height); }
+                    if (shown && top.Success && ask.Success && lb.Success && !restricted && !dragging && WindowState != WindowState.Minimized && top.Groups[1].Value == app.Package) Shape(app.Package, top.Groups[2].Value, asks, bw > 0);
                     if (!judged && !shown && since.ElapsedMilliseconds < 4000) return;      // Bild erst zeigen, wenn klar ist, was die App zeigt
                     string w = prompt || gate ? "app" : phoneLocked ? "phone" : secure ? "secure" : ""; bool hide = w != "";
                     if (!hide && !restricted) Remember(asked);

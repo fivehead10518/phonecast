@@ -21,9 +21,9 @@ using WinNative;
 [assembly: AssemblyTitle("Phonecast Setup")]
 [assembly: AssemblyDescription("Phonecast Setup")]
 [assembly: AssemblyProduct("Phonecast")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
-[assembly: AssemblyInformationalVersion("2.2.0")]
+[assembly: AssemblyVersion("2.2.1.0")]
+[assembly: AssemblyFileVersion("2.2.1.0")]
+[assembly: AssemblyInformationalVersion("2.2.1")]
 
 namespace AppSetup
 {
@@ -33,7 +33,7 @@ namespace AppSetup
         public const string Id = "Phonecast";              // Ordner, Registry, App-ID
         public const string Name = "Phonecast";       // Anzeigename (Startmenue, Taskleiste, Apps)
         public static readonly string[] OldIds = { "ScreenMirrorForAndroid", "AndroidScreenMirror" }, OldNames = { "Screen Mirror for Android", "Android Screen Mirror" };   // 2.0.0 und bis 1.0.8
-        public const string Version = "2.2.0";
+        public const string Version = "2.2.1";
         public const string Publisher = "Phonecast";
         public const string Exe = "Phonecast.exe";       // Starter im Installationsordner
 

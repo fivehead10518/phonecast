@@ -41,7 +41,8 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
 - After installing, the apps of your phone appear under *All apps* in the Start menu, in the *Phone* category,
   with their real icons (a small phone badge marks them). Pin them to Start or the taskbar like any other app.
 - Each app opens in its own window. The window is only as large as the app's picture (no black bars) and opens
-  again at the place where you last closed it.
+  again at the place where you last closed it. Apps made for portrait only stay narrower than a tablet,
+  because beyond that some of them draw black bars themselves.
 - The apps you are using on the phone show up in the taskbar by themselves, like Handoff on Apple devices: the ones used
   last and still open there. One click opens the app on the PC, on the same page – if it is on the phone's screen right now,
   it moves over and the phone goes to its home screen. There are never more than three, counting open app windows; system
@@ -114,6 +115,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
+| [2.2.1](https://github.com/fivehead10518/phonecast/releases/tag/v2.2.1) | 2026-12-24 | Portrait-only apps such as JOHN REED no longer show black bars: their window stays below the width from which they draw them; Win+arrow keys snap app windows, and narrow ones snap to the right edge; the notice shown while the phone sends no picture yet matches the others |
 | [2.2.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.2.0) | 2026-12-24 | The apps you are using on the phone appear in the taskbar by themselves; one click continues them on the PC – web pages, YouTube videos and apps with a good website in the browser |
 | [2.1.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.1.0) | 2026-12-24 | Also works over the phone's hotspot; every network connection is encrypted (port 5555 is no longer used over the network) |
 | [2.0.8](https://github.com/fivehead10518/phonecast/releases/tag/v2.0.8) | 2026-12-23 | The notification-area icon switches within about 2 seconds when the phone leaves the Wi-Fi (up to a minute before), and Phonecast reconnects within seconds when it is back; while not connected, the phone in the icon is grey as well as crossed out |
