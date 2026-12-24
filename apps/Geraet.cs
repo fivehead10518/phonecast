@@ -20,11 +20,11 @@ using System.Windows.Threading;
 using WinNative;
 
 [assembly: AssemblyTitle("Phonecast")]
-[assembly: AssemblyVersion("2.2.2.0")]
-[assembly: AssemblyFileVersion("2.2.2.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 [assembly: AssemblyProduct("Phonecast")]
 
-sealed class AppInfo { public string Name, Package, Version = ""; public bool System; public int Category = -1; }
+sealed class AppInfo { public string Name, Package, Version = ""; public bool System; public int Category = -1; public string Roles = ""; public bool Is(string role) { return ("," + Roles + ",").Contains("," + role + ","); } }      // Roles: Aufgaben, fuer die sich die App bei Android angemeldet hat (Device.Roles)
 
 // ---------------------------------------------------------------- adb und scrcpy
 static class Tools
@@ -418,6 +418,17 @@ sealed class Device
         var d = new Dictionary<string, string>(); string r = Tools.Adb("-s " + Target + " shell \"cmd package list packages -e --show-versioncode --user current; echo @@E\"", 15000); if (!r.Contains("@@E")) return null;
         foreach (Match m in Regex.Matches(r, @"package:(\S+) versionCode:(\d+)")) d[m.Groups[1].Value] = m.Groups[2].Value;
         return d.ContainsKey("android") ? d : null;
+    }
+    // Wer ist hier Browser, Kamera, Telefon ...? Android fragen statt Paketnamen zu kennen: das stimmt auf jedem Handy (rund 2 s). null: keine vollstaendige Antwort
+    public Dictionary<string, string> Roles()
+    {
+        string main = "-a android.intent.action.MAIN -c android.intent.category.APP_"; var ask = new Dictionary<string, string> { { "settings", "-a android.settings.SETTINGS" }, { "camera", "-a android.media.action.STILL_IMAGE_CAMERA" }, { "phone", "-a android.intent.action.DIAL -d tel:1" },
+            { "clock", "-a android.intent.action.SHOW_ALARMS" }, { "recorder", "-a android.provider.MediaStore.RECORD_SOUND" }, { "search", "-a android.intent.action.WEB_SEARCH" }, { "browser", main + "BROWSER" }, { "calculator", main + "CALCULATOR" }, { "contacts", main + "CONTACTS" },
+            { "files", main + "FILES" }, { "messages", main + "MESSAGING" }, { "music", main + "MUSIC" }, { "weather", main + "WEATHER" }, { "store", main + "MARKET" } };
+        string r = Tools.Adb("-s " + Target + " shell \"" + string.Join("; ", ask.Select(a => "echo @" + a.Key + "; cmd package query-activities --brief " + a.Value).ToArray()) + "; echo @@E\"", 20000); if (!r.Contains("@@E")) return null;
+        var d = new Dictionary<string, string>(); string role = "";
+        foreach (string l in r.Split('\n').Select(x => x.Trim())) { if (l.StartsWith("@", StringComparison.Ordinal)) { role = l.Substring(1); continue; } Match m = Regex.Match(l, @"^([\w.]+)/[\w.$]+$"); string old; if (m.Success && !("," + (d.TryGetValue(m.Groups[1].Value, out old) ? old : "") + ",").Contains("," + role + ",")) d[m.Groups[1].Value] = string.IsNullOrEmpty(old) ? role : old + "," + role; }
+        return d;
     }
     public List<AppInfo> ListApps()
     {

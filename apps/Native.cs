@@ -424,6 +424,19 @@ namespace WinNative
             finally { Marshal.ReleaseComObject(o); }
         }
 
+        // App-ID eines (auch fremden) Fensters, "" ohne eigene
+        public static string GetWindow(IntPtr hwnd)
+        {
+            Guid g = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"); IPropertyStore ps;
+            if (SHGetPropertyStoreForWindow(hwnd, ref g, out ps) != 0) return "";
+            try
+            {
+                var k = new PROPERTYKEY { fmtid = FmtId, pid = PID_ID }; PROPVARIANT v; if (ps.GetValue(ref k, out v) != 0 || v.vt != 31) return "";
+                string s = Marshal.PtrToStringUni(v.p); Marshal.FreeCoTaskMem(v.p); return s ?? "";
+            }
+            finally { Marshal.ReleaseComObject(ps); }
+        }
+
         // Fenster einer App-ID zuordnen (inkl. Relaunch-Infos fuer das Anheften)
         public static void SetWindow(IntPtr hwnd, string appId, string relaunchCommand, string displayName, string icon)
         {

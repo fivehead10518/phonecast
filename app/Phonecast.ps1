@@ -15,7 +15,9 @@
 # Start-Protokoll (Dauer jedes Schritts): %APPDATA%\Phonecast\startup.log
 # Parameter (vom Starter): -T0 = Zeitpunkt des Klicks (UTC-Ticks), -Placeholder = Fenster des Platzhalters
 
-param([long]$T0 = 0, [long]$Placeholder = 0)
+# -Pair (Menü im Infobereich, "Neues Gerät koppeln"): nur koppeln und das Gerät merken, ohne Bild; Rückgabe 0 = neues Gerät gemerkt
+
+param([long]$T0 = 0, [long]$Placeholder = 0, [switch]$Pair)
 $ErrorActionPreference = 'Continue'
 $dir      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $adb      = Join-Path $dir 'adb.exe'
@@ -38,7 +40,7 @@ function T([string]$de, [string]$en) { [WinNative.Lang]::T($de, $en) }
 # ---------------------------------------------------------------- Nur einmal starten
 $mutex = New-Object System.Threading.Mutex($false, "Local\$appId")
 $first = $true
-try { $first = $mutex.WaitOne(0) } catch { $first = $true }   # verwaister Mutex nach Absturz = frei
+if (-not $Pair) { try { $first = $mutex.WaitOne(0) } catch { $first = $true } }   # verwaister Mutex nach Absturz = frei; Koppeln geht auch neben einem offenen Bild
 if (-not $first) {
     # Läuft schon: vorhandenes Fenster nach vorne holen
     $own = Get-CimInstance Win32_Process -Filter "Name='scrcpy.exe'" |
@@ -296,8 +298,8 @@ function Select-Device($list) {
     $page.Title = $appName
     $page.Icon = [WinNative.TaskDialogIcon]::App
     $page.Instruction = T 'Welches Gerät soll gespiegelt werden?' 'Which device do you want to mirror?'
-    $page.Content = T 'Ihre Auswahl wird gemerkt. Ein anderes Gerät können Sie später wählen, indem Sie die App neu installieren und dabei die Einstellungen löschen.' `
-                      'Your choice will be remembered. To choose a different device later, reinstall the app and delete the settings while uninstalling.'
+    $page.Content = T 'Ihre Auswahl wird gemerkt. Ein anderes Gerät können Sie später über das Telefon-Symbol im Infobereich koppeln.' `
+                      'Your choice will be remembered. To use a different device later, pair it from the phone icon in the notification area.'
     for ($i = 0; $i -lt $list.Count; $i++) {
         $kind = if ($list[$i].Network) { T 'WLAN' 'Wi-Fi' } else { 'USB' }
         $page.RadioButtons.Add([WinNative.TaskDialogButton]::new(1000 + $i, "$($list[$i].Model)  ($kind)"))
@@ -374,6 +376,32 @@ function Find-Device {
     $w = Find-WirelessDebugging $lastIp
     Write-StartLog ('Portsuche Debugging über WLAN: ' + $(if ($w) { 'gefunden' } else { 'nichts gefunden' }))
     return $w
+}
+
+# ---------------------------------------------------------------- Nur koppeln (Menü im Infobereich)
+# Das bisherige Gerät bleibt gemerkt, bis das neue verbunden ist
+if ($Pair) {
+    $newIp = Show-Pairing
+    if (-not $newIp) { exit 1 }
+    $old = $cfg.serial; $cfg.serial = $null; $new = $null
+    $busy = [WinNative.BusyDialog]::Start($appName, (T 'Gekoppelt. Gerät wird verbunden …' 'Paired. Connecting to the device …'),
+        (T 'Das dauert normalerweise nur wenige Sekunden.' 'This usually takes just a few seconds.'), 500)
+    foreach ($t in @(Get-NetworkTargets | Where-Object { $_.StartsWith($newIp + ':') })) { $s = Connect-Device $t; if ($s) { $new = @($t, $s); break } }
+    if (-not $new) { $new = Find-WirelessDebugging $newIp }
+    $busy.Stop()
+    if ($busy.Cancelled) { exit 1 }
+    if (-not $new) {
+        Write-StartLog 'Koppeln: gekoppelt, aber nicht verbunden'
+        $page = New-Object WinNative.TaskDialogPage
+        $page.Title = $appName; $page.Icon = [WinNative.TaskDialogIcon]::Warning
+        $page.Instruction = T 'Gekoppelt, aber nicht verbunden' 'Paired, but not connected'
+        $page.Content = T 'Ist „Debugging über WLAN“ am Gerät noch eingeschaltet? Koppeln Sie es danach noch einmal.' 'Is "Wireless debugging" still turned on on the device? Then pair it again.'
+        $page.CommonButtons = [WinNative.TaskDialogButtons]::Close
+        [void][WinNative.TaskDialog]::Show($page); exit 1
+    }
+    if ($new[1] -ne $old) { $cfg.win = $null }      # Fensterlage gilt nur für das bisherige Gerät
+    $cfg.serial = $new[1]; $cfg.ip = $newIp; $cfg.addr = $new[0]; $cfg.model = Get-DeviceModel $new[0]
+    Save-Config; Write-StartLog 'Koppeln: Gerät gemerkt'; exit 0
 }
 
 # ---------------------------------------------------------------- Gerät suchen

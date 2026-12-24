@@ -45,7 +45,7 @@ static class Check
     {
         var todo = apps.Where(a => a.Version != "" && ResultOf(a) == null).ToList(); if (todo.Count == 0) return false;
         // Gegenprobe: laesst sich eine sicher harmlose App starten? Sonst (gesperrt, Bildschirm aus, Stoerung) nichts bewerten
-        AppInfo control = apps.FirstOrDefault(a => a.Package == "com.google.android.calculator") ?? apps.FirstOrDefault(a => ResultOf(a) == Ok);
+        AppInfo control = apps.FirstOrDefault(a => a.Is("calculator")) ?? apps.FirstOrDefault(a => ResultOf(a) == Ok);
         Func<bool> healthy = delegate { return control == null || Probe(d, control.Package) == Ok; };
         Tools.Log("Pruefung: " + todo.Count + " Apps"); bool changed = false;
         if (!healthy()) { Tools.Log("Pruefung ausgesetzt: Gegenprobe fehlgeschlagen"); return false; }

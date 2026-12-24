@@ -148,33 +148,14 @@ static class Entries
     }
     // Kategorie in "Alle Apps" (Kategorie-Ansicht). Eigene Namen erlaubt Windows nicht, also die passende vorhandene Kategorie.
     // Nummern aus diesem PC abgelesen: 8 Soziales, 9 Dienstprogramme & Tools (geprueft), 13 Produktivitaet, 17 Musik, 7 Kreativitaet, 25 Information, 3 Spiele, 16 Unterhaltung, 1 Barrierefreiheit
-    static readonly Dictionary<string, int> Fixed = new Dictionary<string, int>
-    {
-        { "com.android.settings", 9 }, { "com.google.android.deskclock", 9 }, { "com.google.android.calculator", 9 }, { "com.google.android.apps.nbu.files", 9 }, { "com.google.android.apps.recorder", 9 },
-        { "com.google.android.apps.authenticator2", 9 }, { "com.google.android.apps.credentialmanager", 9 }, { "com.google.android.apps.adm", 9 },
-        { "com.google.android.dialer", 8 }, { "com.google.android.apps.messaging", 8 }, { "com.google.android.contacts", 8 }, { "com.google.android.apps.weather", 25 }
-    };
-    // Als Vorschlag in der Taskleiste nicht sinnvoll (im Startmenue bleiben sie): System- und Hilfs-Apps, Musik (der Ton bleibt am Handy),
-    // alles, was Kamera, Mikrofon oder NFC des Handys braucht, Begleiter von Geraeten, Geld. Weitere, eigene: ein Paket je Zeile in nicht-vorschlagen.txt
-    static readonly HashSet<string> Unfit = new HashSet<string>
-    {
-        "com.aspiro.tidal", "com.soundcloud.android", "com.sonos.acr2", "com.google.android.apps.youtube.music",
-        "com.google.android.GoogleCamera", "com.google.android.dialer", "com.google.android.apps.walletnfcrel", "com.google.android.apps.pixel.nowplaying",
-        "com.google.android.apps.wearables.maestro.companion", "com.google.android.apps.wear.companion", "com.microsoft.appmanager", "org.kde.kdeconnect_tp", "moe.shizuku.privileged.api",
-        "com.google.android.apps.tips", "com.google.android.apps.safetyhub", "com.google.android.apps.subscriptions.red", "com.google.android.apps.pixel.agent", "com.paypal.android.p2pmobile"
-    };
-    static readonly string Own = Path.Combine(Tools.Data, "nicht-vorschlagen.txt"); static HashSet<string> own; static DateTime ownAt;
-    public static bool Suggest(AppInfo a)
-    {
-        int c; if (a.Category == 1 && a.Package != "com.spotify.music" || Unfit.Contains(a.Package) || Fixed.TryGetValue(a.Package, out c) && c == 9 || a.Package.StartsWith("com.android.", StringComparison.Ordinal) && a.Package != "com.android.chrome") return false;
-        try { DateTime at = File.GetLastWriteTimeUtc(Own); if (own == null || at != ownAt) { own = new HashSet<string>(File.Exists(Own) ? File.ReadAllLines(Own).Select(l => l.Trim()) : new string[0]); ownAt = at; } } catch (Exception ex) { Tools.Log("nicht-vorschlagen: " + ex.Message); }
-        return own == null || !own.Contains(a.Package);
-    }
     static int CategoryOf(AppInfo a)
     {
-        int c; if (Fixed.TryGetValue(a.Package, out c)) return c;
+        if (new[] { "settings", "clock", "calculator", "files", "recorder" }.Any(a.Is)) return 9; if (new[] { "phone", "messages", "contacts" }.Any(a.Is)) return 8; if (a.Is("weather")) return 25;
         switch (a.Category) { case 0: return 3; case 1: return 17; case 2: return 16; case 3: return 7; case 4: return 8; case 5: return 25; case 6: return 9; case 7: return 13; case 8: return 1; default: return 0; }
     }
+    // Als Vorschlag in der Taskleiste meist nicht sinnvoll (im Startmenue bleiben sie): Musik (der Ton bleibt am Handy), Hilfs-Apps und alles, was Kamera, Mikrofon oder Telefon des Handys braucht.
+    // Nur die Voreinstellung, entschieden nach den Angaben von Android; der Benutzer schaltet jede App im Menue selbst ein und aus
+    public static bool Helper(AppInfo a) { return a.Category == 1 || new[] { "settings", "camera", "phone", "clock", "recorder", "calculator", "files", "music", "store" }.Any(a.Is); }
     static void Categories(List<AppInfo> apps, bool force)
     {
         int changed = 0;

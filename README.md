@@ -48,15 +48,22 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
   it moves over and the phone goes to its home screen. There are never more than three, counting open app windows; system
   apps such as *Settings* and protected or already pinned apps are left out; and after three minutes without touching the
   phone they disappear. A suggestion you click or close stays away until you use the app on the phone again, and no older
-  app takes its place; right-click a button to pin the app for good. Apps that make little sense on the PC (music, camera, wallet, companions of watches and earbuds) are not
-  suggested; add your own, one package name per line, in `%LOCALAPPDATA%\Phonecast\nicht-vorschlagen.txt`. To turn all
-  this off, untick *Continue apps on PC* in the menu of the notification-area icon.
-- Suggestions for apps that work better as a website open in the PC's browser instead of an app window: Chrome with the page
-  you are reading, YouTube with the video at the same position (it pauses on the phone), and Gemini, Drive, Docs, Gmail,
-  Calendar and others with the open page if the app names it, otherwise with their start page. Chrome and YouTube are
-  only suggested while there is such a page; incognito tabs stay on the phone. Claude, Spotify and WhatsApp open as the
-  Windows program if it is installed on the PC, and are not suggested while it is already open there. Nothing is installed on the phone for this, and the addresses are kept in
-  memory only.
+  app takes its place; right-click a button to pin the app for good. Music apps, tools such as the calculator, and apps that need the phone's camera or microphone are off at first; Phonecast recognizes them by what they declare to Android, not by a list of names. Turn any app on or off in the notification-area menu under *Open suggestions with*. To turn all
+  this off, untick *Suggest apps on this PC* in the menu of the notification-area icon.
+- You decide what a suggestion opens. Click the notification-area icon: *Open suggestions with* lists the apps you used last on the
+  phone. For each one, *Other app or website…* shows all apps installed on the PC, including web apps (PWAs) installed in Chrome;
+  or type a web address there. This also works for protected apps such as banking, which cannot be shown on the PC.
+  You can also switch an app back to its window or untick *Suggest*. Until you choose something, a suggestion opens the
+  page that is open on the phone in the browser if the app names it, otherwise the app from the phone in a window.
+  Browsers and search apps are only suggested while there is such a page; incognito tabs stay on the phone.
+  Videos pause on the phone, and YouTube continues at the same position. The app stays open on the phone.
+  After you open or close an app on the PC, it is not suggested again for two minutes and no older app takes its place –
+  unless you open it, or another page in it, on the phone again. Programs and web apps are not suggested while
+  they are already open on the PC. Nothing is installed on the phone for this, and the addresses are kept in memory only.
+  Your choices are plain text in `%LOCALAPPDATA%\Phonecast`: `oeffnen-mit.txt` (package name, choice, `an`/`aus` for on/off, Windows app ID) and
+  `webseiten.txt` (package name, https address and, to have a Chrome web app open the exact page too, the 32 letters
+  after `--app-id=` in its shortcut). Changes to these files apply without a restart.
+  The apps in the Start menu always open the app from the phone.
 - The phone stays locked and its screen can stay off. You can keep using the phone at the same time: its on-screen
   keyboard works as usual, while you type on the PC with the PC keyboard.
 - Open the same app on the phone and its window on the PC blurs and waits. Once you leave the app on the phone, it
@@ -70,6 +77,7 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
 - While the phone is connected, its notice *Wireless debugging connected* stays hidden.
 - Phone not connected? The app window opens anyway and shows *Phone not connected* with **Try again**. As soon as the
   phone is back on the Wi-Fi, the app starts in the same window by itself – also after a short drop during use.
+- To switch to another phone, choose *Pair new device…* in the menu of the notification-area icon.
 - This part of Phonecast starts with Windows; to stop it, choose *Quit* in the menu of the notification-area icon.
 
 ## The whole screen in one window
@@ -115,6 +123,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
+| [2.3.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.3.0) | 2026-12-24 | Choose for each app what its suggestion in the taskbar opens: a Windows app, a web app (PWA), a website or the phone app – in the notification-area menu under *Open suggestions with*, with a searchable list of your apps. Nothing is assigned at first; the assignments and exclusions built into earlier versions are gone, and each app has its own switch. New menu entry *Pair new device…*. Apps uninstalled, installed or updated on the phone are noticed within a minute. The app stays open on the phone |
 | [2.2.1](https://github.com/fivehead10518/phonecast/releases/tag/v2.2.1) | 2026-12-24 | Portrait-only apps such as JOHN REED no longer show black bars: their window stays below the width from which they draw them; Win+arrow keys snap app windows, and narrow ones snap to the right edge; the notice shown while the phone sends no picture yet matches the others |
 | [2.2.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.2.0) | 2026-12-24 | The apps you are using on the phone appear in the taskbar by themselves; one click continues them on the PC – web pages, YouTube videos and apps with a good website in the browser |
 | [2.1.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.1.0) | 2026-12-24 | Also works over the phone's hotspot; every network connection is encrypted (port 5555 is no longer used over the network) |

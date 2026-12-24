@@ -1132,11 +1132,11 @@ sealed class Hub
         try
         {
             if (File.Exists(CacheFile)) apps = File.ReadAllLines(CacheFile).Select(l => l.Split('\t')).Where(p => p.Length >= 3)
-                .Select(p => new AppInfo { System = p[0] == "1", Name = p[1], Package = p[2], Category = p.Length > 3 ? int.Parse(p[3]) : -1, Version = p.Length > 4 ? p[4] : "" }).ToList();
+                .Select(p => new AppInfo { System = p[0] == "1", Name = p[1], Package = p[2], Category = p.Length > 3 ? int.Parse(p[3]) : -1, Version = p.Length > 4 ? p[4] : "", Roles = p.Length > 5 ? p[5] : "" }).ToList();
         }
         catch { }
         CastWindow.ProtectedAtStart += delegate (string p) { ui.BeginInvoke((Action)delegate { AppInfo a = apps.FirstOrDefault(x => x.Package == p); if (a != null && a.Version != "") { Check.Mark(a, Check.Secure); SyncStart(); } }); };
-        Hints.Find = p => apps.FirstOrDefault(a => a.Package == p && Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok); Hints.Casting = p => casts.Any(w => w.Package == p); Hints.Windows = () => casts.Count; Hints.Candidates = () => apps.Where(a => Entries.Suggest(a) && Check.ResultOf(a) == Check.Ok).Select(a => a.Package).ToList(); Hints.Paused = () => locked || checking; Hints.Open = p => OpenPackage(p, true); Hints.Moved = delegate { Interlocked.Exchange(ref moved, DateTime.UtcNow.Ticks); }; Hints.Start();
+        Hints.Find = p => apps.FirstOrDefault(a => a.Package == p && Hints.Wanted(a) && (Check.ResultOf(a) == Check.Ok || Hints.Elsewhere(p))); Hints.Known = p => apps.FirstOrDefault(a => a.Package == p); Hints.Guarded = p => apps.Any(a => a.Package == p && Check.ResultOf(a) == Check.Secure); Hints.Shows = p => apps.Any(a => a.Package == p && Check.ResultOf(a) == Check.Ok); Hints.Casting = p => casts.Any(w => w.Package == p); Hints.Windows = () => casts.Count; Hints.Candidates = () => apps.Where(a => Hints.Wanted(a) && Check.ResultOf(a) == Check.Ok).Select(a => a.Package).ToList(); Hints.Paused = () => locked || checking; Hints.Open = p => OpenPackage(p, true); Hints.Moved = delegate { Interlocked.Exchange(ref moved, DateTime.UtcNow.Ticks); }; Hints.Start();
         beat.Tick += delegate { Beat(); }; beat.Start(); Connect(false);
         foreach (ThreadStart t in new ThreadStart[] { Device.Track, Watch }) new Thread(t) { IsBackground = true }.Start();
         // PC wacht auf oder das Netz wechselt: gleich nachsehen
@@ -1190,6 +1190,21 @@ sealed class Hub
     }
     public string State { get { return device != null ? device.Model + Lang.T(" verbunden", " connected") : connecting && loud ? Lang.T("Verbinde mit dem Handy …", "Connecting to your phone …") : Lang.T("Handy nicht verbunden", "Phone not connected"); } }
     void Tell() { Hints.Phone(device); if (Changed != null) Changed(); }
+
+    // Koppeln mit dem Dialog des Hauptprogramms. Es merkt sich das neue Geraet; danach gleich damit verbinden
+    Process pairing; [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid); [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    public void Pair()
+    {
+        try
+        {
+            if (pairing != null && !pairing.HasExited) { pairing.Refresh(); if (pairing.MainWindowHandle != IntPtr.Zero) SetForegroundWindow(pairing.MainWindowHandle); return; }
+            string dir = Path.GetDirectoryName(Path.GetDirectoryName(Tools.Dir)), ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+            var p = new Process { EnableRaisingEvents = true, StartInfo = new ProcessStartInfo(ps, "-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + Path.Combine(dir, "Phonecast.ps1") + "\" -Pair") { WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true } };
+            p.Exited += delegate { int code = p.ExitCode; Tools.Log("Koppeln beendet: " + code); if (code == 0) ui.BeginInvoke((Action)delegate { Connect(true); }); };
+            p.Start(); pairing = p; AllowSetForegroundWindow(p.Id);
+        }
+        catch (Exception ex) { Tools.Log("Koppeln: " + ex.Message); }
+    }
 
     // now: auf Knopfdruck oder nach einem Abriss. Laeuft schon eine Suche, folgt sofort noch eine, falls sie nichts findet.
     public void Connect(bool tell, bool now = false)
@@ -1256,7 +1271,7 @@ sealed class Hub
     void CloseMissing() { foreach (CastWindow w in casts.ToArray()) if (!apps.Any(a => a.Package == w.Package)) { w.Close(); Missing(); } }
     static void Save(List<AppInfo> l)
     {
-        try { File.WriteAllLines(CacheFile, l.Select(a => (a.System ? "1" : "0") + "\t" + a.Name + "\t" + a.Package + "\t" + a.Category + "\t" + a.Version).ToArray()); } catch (Exception ex) { Tools.Log("Liste speichern: " + ex.Message); }
+        try { File.WriteAllLines(CacheFile, l.Select(a => (a.System ? "1" : "0") + "\t" + a.Name + "\t" + a.Package + "\t" + a.Category + "\t" + a.Version + "\t" + a.Roles).ToArray()); } catch (Exception ex) { Tools.Log("Liste speichern: " + ex.Message); }
     }
 
     // Ganze App-Liste holen, im Hintergrund; vorher listing setzen
@@ -1268,12 +1283,12 @@ sealed class Hub
             Dictionary<string, string> versions = d.Versions();      // zuerst: was sich waehrend der Abfrage aendert, faellt beim naechsten Nachsehen auf
             List<AppInfo> l; lock (CastWindow.StartLock) l = d.ListApps();
             // fester Filter, Teil 1: nur was das Handy selbst in seinem App-Menue fuehrt
-            Dictionary<string, int> launchable = d.Launchable();
+            Dictionary<string, int> launchable = d.Launchable(); Dictionary<string, string> roles = d.Roles(); if (roles == null) roles = apps.ToDictionary(a => a.Package, a => a.Roles);
             if (l.Count > 0 && launchable.Count > 0 && versions != null)
             {
                 l.AddRange(apps.Where(a => versions.ContainsKey(a.Package) && launchable.ContainsKey(a.Package) && !l.Any(b => b.Package == a.Package)).Select(a => new AppInfo { System = a.System, Name = a.Name, Package = a.Package }).ToList());      // fehlt nur in der Liste, nicht am Handy
                 l = l.Where(a => launchable.ContainsKey(a.Package)).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-                foreach (AppInfo a in l) { a.Category = launchable[a.Package]; string v; a.Version = versions.TryGetValue(a.Package, out v) ? v : ""; }
+                foreach (AppInfo a in l) { a.Category = launchable[a.Package]; string v; a.Version = versions.TryGetValue(a.Package, out v) ? v : ""; a.Roles = roles.TryGetValue(a.Package, out v) ? v : ""; }
                 Save(l);
                 ui.BeginInvoke((Action)delegate
                 {
@@ -1420,10 +1435,11 @@ static class Program
         // Schrift, Groesse, Abstaende, runde Ecken und Hervorhebung kommen von Windows selbst.
         var status = new System.Windows.Forms.MenuItem(hub.State) { Enabled = false };
         var sound = new System.Windows.Forms.MenuItem(Lang.T("Ton des Handys am PC", "Phone sound on this PC")); sound.Click += delegate { sound.Checked = !sound.Checked; hub.Sound = sound.Checked; hub.UpdateAudio(); };
-        var hints = new System.Windows.Forms.MenuItem(Lang.T("Apps auf PC fortfahren", "Continue apps on PC")) { Checked = hub.Hints.On }; hints.Click += delegate { hub.Hints.On = hints.Checked = !hints.Checked; };
-        var again = new System.Windows.Forms.MenuItem(Lang.T("Neu verbinden", "Reconnect"), delegate { hub.Connect(true); });
+        var hints = new System.Windows.Forms.MenuItem(Lang.T("Apps auf dem PC vorschlagen", "Suggest apps on this PC")) { Checked = hub.Hints.On }; hints.Click += delegate { hub.Hints.On = hints.Checked = !hints.Checked; };
+        var with = new System.Windows.Forms.MenuItem(Lang.T("Vorschläge öffnen mit", "Open suggestions with"));
+        var pair = new System.Windows.Forms.MenuItem(Lang.T("Neues Gerät koppeln…", "Pair new device…"), delegate { hub.Pair(); });
         var bye = new System.Windows.Forms.MenuItem(Lang.T("Beenden", "Quit"), delegate { hub.Quit(); });
-        var menu = new System.Windows.Forms.ContextMenu(new[] { status, new System.Windows.Forms.MenuItem("-"), hints, sound, again, new System.Windows.Forms.MenuItem("-"), bye });
+        var menu = new System.Windows.Forms.ContextMenu(new[] { status, pair, new System.Windows.Forms.MenuItem("-"), hints, with, sound, new System.Windows.Forms.MenuItem("-"), bye }); menu.Popup += delegate { with.Visible = hub.Hints.On; hub.Hints.Fill(with); }; with.Visible = hub.Hints.On; hub.Hints.Fill(with);
         ApplyMenuTheme();
         // Telefon im Infobereich: ohne Verbindung grau und durchgestrichen; weiss oder schwarz passend zur Taskleiste (auch wenn sie im Betrieb zwischen hell und dunkel wechselt); jeder Klick oeffnet das Menue
         var drawn = new Dictionary<string, System.Drawing.Icon>();
