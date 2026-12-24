@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 490" width="800" height="490" role="img" aria-labelledby="title desc">
+  <title id="title">Continue your phone's apps on the PC</title>
+  <desc id="desc">A map with a route is open on an Android phone. The Windows taskbar suggests this app and two others, each marked with a small phone badge. One click opens the map on the PC with the same route. Each suggestion can open a Windows app, a web app, a website or the phone app, and can be turned on or off.</desc>
+  <!-- same style as how-it-works.svg -->
+  <defs>
+    <style>
+      text { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif; }
+      .title { fill: #1b1b1b; font-weight: 600; font-size: 21px; }
+      .body  { fill: #505050; font-size: 17px; }
+      .label { fill: #404040; font-size: 19px; font-weight: 600; }
+    </style>
+    <linearGradient id="pcScreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#005FB8"/>
+      <stop offset="0.55" stop-color="#0078D4"/>
+      <stop offset="1" stop-color="#4CC2FF"/>
+    </linearGradient>
+    <filter id="elev" x="-15%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.14"/>
+    </filter>
+    <path id="cursor" d="M0 0 L0 22 L6 17 L10 26 L14 24 L10 15 L18 15 Z" fill="#ffffff" stroke="#1b1b1b" stroke-width="1.5" stroke-linejoin="round"/>
+    <symbol id="iconChat" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="10" fill="#FF8C42"/>
+      <path d="M11 12 h18 a4 4 0 0 1 4 4 v8 a4 4 0 0 1 -4 4 h-10 l-6 5 v-5 h-2 a4 4 0 0 1 -4 -4 v-8 a4 4 0 0 1 4 -4 Z" fill="#ffffff"/>
+    </symbol>
+    <symbol id="iconMap" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="10" fill="#0E9F8E"/>
+      <path d="M20 8 a9 9 0 0 1 9 9 c0 7 -9 15 -9 15 s-9 -8 -9 -15 a9 9 0 0 1 9 -9 Z" fill="#ffffff"/>
+      <circle cx="20" cy="17" r="3.5" fill="#0E9F8E"/>
+    </symbol>
+    <symbol id="iconNote" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="10" fill="#7A5AF8"/>
+      <path d="M12 8 h11 l6 6 v16 a2 2 0 0 1 -2 2 h-15 a2 2 0 0 1 -2 -2 v-20 a2 2 0 0 1 2 -2 Z" fill="#ffffff"/>
+      <path d="M14 18 h11 M14 23 h11 M14 28 h7" stroke="#7A5AF8" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="badge" viewBox="0 0 18 18">
+      <circle cx="9" cy="9" r="8.5" fill="#ffffff" stroke="#d0d0d0"/>
+      <rect x="6" y="3.8" width="6" height="10.4" rx="1.6" fill="none" stroke="#1b1b1b" stroke-width="1.4"/>
+    </symbol>
+    <symbol id="pin" viewBox="0 0 24 30">
+      <path d="M12 1 a11 11 0 0 1 11 11 c0 8 -11 17 -11 17 s-11 -9 -11 -17 a11 11 0 0 1 11 -11 Z" fill="#0E9F8E"/>
+      <circle cx="12" cy="12" r="4" fill="#ffffff"/>
+    </symbol>
+  </defs>
+
+  <rect x="1" y="1" width="798" height="488" rx="12" fill="#f3f3f3" stroke="#e5e5e5" stroke-width="1.5"/>
+  <text class="label" x="250" y="36" text-anchor="middle">Continue on your PC</text>
+  <text class="label" x="680" y="36" text-anchor="middle">In use on your phone</text>
+
+  <!-- Windows PC -->
+  <g filter="url(#elev)">
+    <rect x="40" y="52" width="420" height="268" rx="12" fill="#202020"/>
+    <rect x="218" y="320" width="64" height="30" fill="#2b2b2b"/>
+    <rect x="170" y="350" width="160" height="10" rx="5" fill="#2b2b2b"/>
+  </g>
+  <rect x="52" y="64" width="396" height="244" rx="6" fill="url(#pcScreen)"/>
+
+  <!-- the map, continued in a window -->
+  <g filter="url(#elev)"><rect x="150" y="76" width="200" height="174" rx="8" fill="#ffffff"/></g>
+  <use href="#iconMap" x="158" y="82" width="13" height="13"/>
+  <rect x="177" y="86" width="40" height="5" rx="2.5" fill="#8a8a8a"/>
+  <path d="M334 85 l7 7 M341 85 l-7 7" stroke="#8a8a8a" stroke-width="1.5" stroke-linecap="round"/>
+  <rect x="154" y="101" width="192" height="145" fill="#DDF3EF"/>
+  <path d="M154 144.5 L346 124.2 M211.6 101 L234.6 246 M154 219.9 L346 196.7 M296.1 101 L307.6 246" fill="none" stroke="#ffffff" stroke-width="7"/>
+  <path d="M228.9 211.2 L220.2 138 L299 129" fill="none" stroke="#0078D4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="228.9" cy="211.2" r="6" fill="#ffffff" stroke="#0078D4" stroke-width="3.5"/>
+  <use href="#pin" x="287" y="100" width="24" height="30"/>
+
+  <!-- taskbar: Start and three suggestions with the phone badge -->
+  <path d="M52 262 H448 V302 a6 6 0 0 1 -6 6 H58 a6 6 0 0 1 -6 -6 Z" fill="#f3f3f3" opacity="0.95"/>
+  <g fill="#0078D4">
+    <rect x="156" y="274" width="10" height="10" rx="1.5"/><rect x="168" y="274" width="10" height="10" rx="1.5"/>
+    <rect x="156" y="286" width="10" height="10" rx="1.5"/><rect x="168" y="286" width="10" height="10" rx="1.5"/>
+  </g>
+  <rect x="193" y="265" width="42" height="40" rx="6" fill="#ffffff" stroke="#dcdcdc"/>
+  <use href="#iconMap" x="198" y="269" width="30" height="30"/><use href="#badge" x="215" y="284" width="18" height="18"/>
+  <use href="#iconChat" x="248" y="269" width="30" height="30"/><use href="#badge" x="265" y="284" width="18" height="18"/>
+  <use href="#iconNote" x="298" y="269" width="30" height="30"/><use href="#badge" x="315" y="284" width="18" height="18"/>
+  <use href="#cursor" transform="translate(200 287) scale(0.72)"/>
+
+  <!-- phone with the same map -->
+  <rect x="610" y="56" width="140" height="262" rx="22" fill="#202020" filter="url(#elev)"/>
+  <clipPath id="phone"><rect x="620" y="68" width="120" height="238" rx="12"/></clipPath>
+  <g clip-path="url(#phone)">
+  <rect x="620" y="68" width="120" height="238" fill="#DDF3EF"/>
+  <path d="M620 139.4 L740 106.1 M656 68 L670.4 306 M620 263.2 L740 225.1 M708.8 68 L716 306" fill="none" stroke="#ffffff" stroke-width="7"/>
+  <path d="M666.8 248.9 L661.4 128.7 L710.6 113.9" fill="none" stroke="#0078D4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="666.8" cy="248.9" r="6" fill="#ffffff" stroke="#0078D4" stroke-width="3.5"/>
+  <use href="#pin" x="698.6" y="84.9" width="24" height="30"/>
+  </g>
+  <rect x="630" y="78" width="22" height="5" rx="2.5" fill="#077063" opacity="0.6"/>
+  <rect x="716" y="78" width="14" height="5" rx="2.5" fill="#077063" opacity="0.6"/>
+  <rect x="660" y="294" width="40" height="4" rx="2" fill="#077063" opacity="0.6"/>
+
+  <!-- from the phone to the PC -->
+  <path d="M584 186 H492 M512 166 L491 186 L512 206" fill="none" stroke="#0078D4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <line x1="40" y1="388" x2="760" y2="388" stroke="#e0e0e0" stroke-width="1.5"/>
+  <use href="#iconMap" x="40" y="408" width="30" height="30"/>
+  <text class="title" x="82" y="426">One click</text>
+  <text class="body" x="82" y="452">pick up where you left off</text>
+
+  <use href="#iconChat" x="298" y="408" width="30" height="30"/>
+  <text class="title" x="340" y="426">Open it your way</text>
+  <text class="body" x="340" y="452">app, web app or website</text>
+
+  <use href="#iconNote" x="556" y="408" width="30" height="30"/>
+  <text class="title" x="598" y="426">You choose</text>
+  <text class="body" x="598" y="452">on or off for each app</text>
+</svg>

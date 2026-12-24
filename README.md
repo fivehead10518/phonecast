@@ -34,6 +34,10 @@ Use your Android phone's apps on your Windows PC, each in its own window, over W
 
 ## Continue on your PC
 
+<p align="center">
+  <img src="docs/continue-on-pc.svg" width="800" alt="A map with a route is open on an Android phone. The Windows taskbar suggests this app and two others, each with a small phone badge; one click opens the map on the PC with the same route.">
+</p>
+
 - **Pick up where you left off:** the apps you are using on your phone appear in the Windows taskbar. Click one to continue.
 - **Open it your way:** as a Windows app, web app, website or the app from your phone.
 - **Only the apps you want:** turn suggestions on or off for each app.
