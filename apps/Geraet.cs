@@ -20,8 +20,8 @@ using System.Windows.Threading;
 using WinNative;
 
 [assembly: AssemblyTitle("Phonecast")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.3.1.0")]
+[assembly: AssemblyFileVersion("2.3.1.0")]
 [assembly: AssemblyProduct("Phonecast")]
 
 sealed class AppInfo { public string Name, Package, Version = ""; public bool System; public int Category = -1; public string Roles = ""; public bool Is(string role) { return ("," + Roles + ",").Contains("," + role + ","); } }      // Roles: Aufgaben, fuer die sich die App bei Android angemeldet hat (Device.Roles)

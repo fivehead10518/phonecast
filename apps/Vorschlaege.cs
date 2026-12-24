@@ -125,7 +125,7 @@ sealed class Suggestions
         string[] shut = open.Where(p => !now.Contains(p)).ToArray(); open = now; foreach (string p in shut) Rest(p, false);
     }
 
-    // Am PC geoeffnet oder geschlossen: zwei Minuten lang nicht vorschlagen, und nichts Aelteres rueckt nach. Danach wieder, falls die App am Handy noch offen ist und es benutzt wird.
+    // Am PC geoeffnet oder geschlossen: zwei Minuten lang nicht vorschlagen, und nichts Aelteres rueckt nach. Danach erst wieder, wenn sie am Handy im Vordergrund ist; dass sie dort noch irgendwo offen ist, reicht nicht.
     // Vorher schon, wenn sie am Handy neu geoeffnet wird (auch dieselbe Datei) oder dort eine andere Seite offen ist
     sealed class Pause { public DateTime From; public string Page, Where; public bool Window; }
     readonly Dictionary<string, Pause> resting = new Dictionary<string, Pause>(); readonly Dictionary<string, string> where = new Dictionary<string, string>();      // where: zuletzt gezeigter Bildschirm je App
@@ -137,7 +137,7 @@ sealed class Suggestions
     }
     bool Resting(string pkg)
     {
-        Pause p; if (!resting.TryGetValue(pkg, out p)) return false; if ((DateTime.UtcNow - p.From).TotalMilliseconds < Quiet || Clip(pkg) && open.Contains(pkg)) return true;      // das Video ist am PC noch offen
+        Pause p; if (!resting.TryGetValue(pkg, out p)) return false; if ((DateTime.UtcNow - p.From).TotalMilliseconds < Quiet || Clip(pkg) && open.Contains(pkg) || front != pkg) return true;      // das Video ist am PC noch offen, oder am Handy ist etwas anderes vorne
         Wake(pkg); return false;
     }
     void Wake(string pkg) { resting.Remove(pkg); dismissed.Remove(pkg); }
@@ -216,7 +216,7 @@ sealed class Suggestions
     // Zuordnungen des Benutzers (Menue im Infobereich), je Zeile "Paket Wahl [an|aus] [Kennung der Windows-App]" in oeffnen-mit.txt; "automatisch" oder keine Zeile: die Reihenfolge gilt. an/aus: Vorschlagen ja oder nein, sonst gilt die Voreinstellung (Entries.Helper).
     // Die Kennung bleibt auch stehen, wenn gerade etwas anderes gewaehlt ist. Von Hand geaenderte Dateien gelten sofort
     static readonly string ChoiceFile = Path.Combine(Tools.Data, "oeffnen-mit.txt"); static readonly string[] Words = { "", "programm", "pwa", "website", "handy" };      // in der Reihenfolge von Way
-    volatile Dictionary<string, Way> choices; volatile Dictionary<string, string> targets = new Dictionary<string, string>(); volatile Dictionary<string, bool> switches = new Dictionary<string, bool>(); DateTime choicesAt; volatile string[] history = new string[0];      // history: zuletzt am Handy benutzte Apps, auch wenn es laenger still liegt
+    volatile Dictionary<string, Way> choices; volatile Dictionary<string, string> targets = new Dictionary<string, string>(); volatile Dictionary<string, bool> switches = new Dictionary<string, bool>(); DateTime choicesAt; volatile string[] history = new string[0]; volatile string front = "";      // front: App, die am Handy gerade vorne ist, leer bei Startbildschirm oder Bildschirm aus; history: zuletzt am Handy benutzte Apps, auch wenn es laenger still liegt
     public Func<string, AppInfo> Known = p => null; public Func<string, bool> Shows = p => true, Guarded = p => false;      // Guarded: die App verbietet Bildaufnahmen (erkannt in Pruefung.cs). Shows: das App-Fenster zeigt ein Bild (nicht geschuetzt)
     Dictionary<string, Way> Choices()
     {
@@ -494,12 +494,18 @@ sealed class Suggestions
         p.OutputDataReceived += delegate (object o, DataReceivedEventArgs e) { if (e.Data == null) return; kick.Set(); if (Moved != null) Moved(); string pkg, screen; bool back, fresh; if (Shown(e.Data, out pkg, out screen, out back, out fresh)) ui.BeginInvoke((Action)delegate { Reopened(pkg, screen, back, fresh); }); }; p.ErrorDataReceived += delegate { };
         p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); events = p; if (ended || !on || d != device) StopEvents();
     }
+    // App auf dem Handy-Bildschirm selbst (Display 0), gefunden ueber die Nummer der Aufgabe: Gemini etwa laeuft in der Google-App
+    static string Front(string r)
+    {
+        if (!r.Contains("mWakefulness=Awake")) return ""; Match now = Regex.Match(r, @"(?m)^Display #0 [^\n]*\n(?:(?!Display #)[^\n]*\n)*?\s*m?ResumedActivity: ActivityRecord\{[^}\n]* t(\d+)\b"); if (!now.Success) return "";
+        Match m = Regex.Match(r, @"\bid=" + now.Groups[1].Value + @" userId=0 [^\n]*\n[^\n]*baseIntent=[^\n]*?\bcmp=([\w.]+)/"); return m.Success ? m.Groups[1].Value : "";
+    }
     // Die Liste "Zuletzt verwendet" des Handys. hasTask: noch offen, nicht nur gemerkt. Ohne vollstaendige Antwort null.
     // idle: ms seit der letzten Beruehrung oder Taste am Handy selbst (Gruppe 0; die Fenster am PC haben eigene Gruppen). Danach ist die Liste leer.
     List<Used> Ask(Device d, out int idle)
     {
         idle = 0;
-        string r = Tools.Adb("-s " + d.Target + " shell \"dumpsys activity recents | grep -E 'hasTask=|baseIntent=|isExcluded='; dumpsys power | grep -E 'mWakefulness=[A-Z]|groupId: |lastUserActivityTime=|excludingAttention'; echo @@E\"", 5000); if (!r.Contains("@@E")) return null;
+        string r = Tools.Adb("-s " + d.Target + " shell \"dumpsys activity recents | grep -E 'hasTask=|baseIntent=|isExcluded='; dumpsys activity activities | grep -E '^Display #|ResumedActivity: '; dumpsys power | grep -E 'mWakefulness=[A-Z]|groupId: |lastUserActivityTime=|excludingAttention'; echo @@E\"", 5000); if (!r.Contains("@@E")) return null;
         var l = new List<Used>(); Match touch = Regex.Match(r, @"(?m)^\s*groupId: 0\s+lastUserActivityTime=(\d+) \((\d+) ms ago\)"), real = Regex.Match(r, @"\(excludingAttention\)=(\d+)"); long ms, at, seen;
         if (touch.Success)
         {
@@ -511,6 +517,6 @@ sealed class Suggestions
         foreach (Match m in Regex.Matches(r, @"userId=0 hasTask=true lastActiveTime=(\d+)[^\n]*\n[^\n]*baseIntent=[^\n]*?\bcmp=([\w.]+)/[^\n]*\n[^\n]*isExcluded=false activityType=standard\b"))
             l.Add(new Used { At = long.Parse(m.Groups[1].Value), Package = m.Groups[2].Value });
         if (++asked % 50 == 0) Tools.Log("Vorschlaege: " + asked + " Abfragen");
-        l = l.OrderByDescending(u => u.At).GroupBy(u => u.Package).Select(g => g.First()).ToList(); history = l.Select(u => u.Package).ToArray(); return idle >= Idle ? new List<Used>() : l;
+        l = l.OrderByDescending(u => u.At).GroupBy(u => u.Package).Select(g => g.First()).ToList(); history = l.Select(u => u.Package).ToArray(); front = Front(r); return idle >= Idle ? new List<Used>() : l;
     }
 }

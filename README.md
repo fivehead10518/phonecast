@@ -57,8 +57,8 @@ Phonecast – after that you can unplug the cable. Devices already paired with t
   page that is open on the phone in the browser if the app names it, otherwise the app from the phone in a window.
   Browsers and search apps are only suggested while there is such a page; incognito tabs stay on the phone.
   Videos pause on the phone, and YouTube continues at the same position. The app stays open on the phone.
-  After you open or close an app on the PC, it is not suggested again for two minutes and no older app takes its place –
-  unless you open it, or another page in it, on the phone again. Programs and web apps are not suggested while
+  After you open or close an app on the PC, it is not suggested again until you use it on the phone: at once if you open it, or
+  another page in it, there again; after two minutes if it is still in the foreground there. No older app takes its place. Programs and web apps are not suggested while
   they are already open on the PC. Nothing is installed on the phone for this, and the addresses are kept in memory only.
   Your choices are plain text in `%LOCALAPPDATA%\Phonecast`: `oeffnen-mit.txt` (package name, choice, `an`/`aus` for on/off, Windows app ID) and
   `webseiten.txt` (package name, https address and, to have a Chrome web app open the exact page too, the 32 letters
@@ -123,6 +123,7 @@ Full notes and downloads: [Releases page](https://github.com/fivehead10518/phone
 
 | Version | Date | Highlights |
 |---|---|---|
+| [2.3.1](https://github.com/fivehead10518/phonecast/releases/tag/v2.3.1) | 2026-12-24 | An app you closed on the PC is only suggested again when it is in the foreground on the phone, not just because it is still open there |
 | [2.3.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.3.0) | 2026-12-24 | Choose for each app what its suggestion in the taskbar opens: a Windows app, a web app (PWA), a website or the phone app – in the notification-area menu under *Open suggestions with*, with a searchable list of your apps. Nothing is assigned at first; the assignments and exclusions built into earlier versions are gone, and each app has its own switch. New menu entry *Pair new device…*. Apps uninstalled, installed or updated on the phone are noticed within a minute. The app stays open on the phone |
 | [2.2.1](https://github.com/fivehead10518/phonecast/releases/tag/v2.2.1) | 2026-12-24 | Portrait-only apps such as JOHN REED no longer show black bars: their window stays below the width from which they draw them; Win+arrow keys snap app windows, and narrow ones snap to the right edge; the notice shown while the phone sends no picture yet matches the others |
 | [2.2.0](https://github.com/fivehead10518/phonecast/releases/tag/v2.2.0) | 2026-12-24 | The apps you are using on the phone appear in the taskbar by themselves; one click continues them on the PC – web pages, YouTube videos and apps with a good website in the browser |
